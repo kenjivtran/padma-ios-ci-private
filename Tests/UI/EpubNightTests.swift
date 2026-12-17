@@ -25,6 +25,8 @@ final class EpubNightTests: XCTestCase {
         shot("EpubSettings")
         app.buttons["Xong"].firstMatch.tap()
         shot("EpubNight")
+        XCTAssertLessThan(app.buttons["Đóng trình đọc và lưu vị trí"].frame.height, 55)
+        XCTAssertFalse(app.buttons["Tô sáng 2 dòng"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).tap()
         shot("EpubFocus")
         app.swipeUp()

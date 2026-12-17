@@ -3405,6 +3405,7 @@ struct ReaderView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .statusBarHidden(book.format == .epub && !viewModel.showToolbars)
         .onAppear {
             viewModel.onNotesChanged = { [weak library = self.library] account, bookID, deleted in
                 guard let library, library.activeAccountID == account else { return nil }
@@ -3467,10 +3468,12 @@ struct ReaderView: View {
     }
 
     // MARK: - Top & Bottom Waka Reader Chrome Bars (#181818 Dark + Teal Accents)
+    private var compactEpub: Bool { book.format == .epub && horizontalSizeClass != .regular }
+
 
     private var topReaderChromeBar: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: compactEpub ? 6 : 10) {
                 Button {
                     viewModel.flushConfirmedProgressImmediately()
                     viewModel.saveCurrentCommentDraftLocally()
@@ -3479,8 +3482,10 @@ struct ReaderView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                        if !compactEpub {
                         Text("Đóng")
                             .font(.subheadline.weight(.semibold))
+                        }
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
@@ -3489,8 +3494,10 @@ struct ReaderView: View {
                 }
                 .accessibilityLabel("Đóng trình đọc và lưu vị trí")
 
+                if !compactEpub {
                 ReaderMiniCoverBadge(spec: book.cover, size: CGSize(width: 28, height: 38))
                     .accessibilityHidden(true)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(book.title)
@@ -3498,6 +3505,7 @@ struct ReaderView: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
+                    if !compactEpub {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(viewModel.isConfirmedSaved ? WakaTheme.tealBright : WakaTheme.vipGold)
@@ -3512,7 +3520,9 @@ struct ReaderView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(WakaTheme.tealBright)
                     }
+                    }
                 }
+                .layoutPriority(1)
 
                 Spacer(minLength: 4)
 
@@ -3522,9 +3532,11 @@ struct ReaderView: View {
                     HStack(spacing: 4) {
                         Image(systemName: viewModel.entitlement.decision == .fullAccess ? "checkmark.shield.fill" : "lock.shield.fill")
                             .font(.caption)
+                        if !compactEpub {
                         Text(viewModel.accountProfile.roleState.displayTitle)
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
+                        }
                     }
                     .foregroundStyle(viewModel.entitlement.decision == .fullAccess ? WakaTheme.tealBright : WakaTheme.vipGold)
                     .padding(.horizontal, 9)
@@ -3626,7 +3638,7 @@ struct ReaderView: View {
 
                 Spacer()
 
-                if !viewModel.reflowSummaryBadge.isEmpty {
+                if !compactEpub && !viewModel.reflowSummaryBadge.isEmpty {
                     Text(viewModel.reflowSummaryBadge)
                         .font(.caption2)
                         .foregroundStyle(WakaTheme.tealBright)
@@ -3642,6 +3654,7 @@ struct ReaderView: View {
                     }
                 } label: {
                     Label("Ch. trước", systemImage: "backward.end.fill")
+                        .labelStyle(.iconOnly)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -3684,7 +3697,7 @@ struct ReaderView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text("Ch. tiếp")
+                        if !compactEpub { Text("Ch. tiếp") }
                         if !viewModel.entitlement.canOpenUnit(viewModel.currentChapterIndex + 1)
                             && viewModel.currentChapterIndex + 1 < viewModel.chapters.count {
                             Image(systemName: "lock.fill")
@@ -4059,6 +4072,7 @@ struct ReaderView: View {
                     }
                 }
             }
+            .clipped()
             .coordinateSpace(name: "EPUBScrollSpace")
             .onPreferenceChange(ParagraphFramePreferenceKey.self) { records in
                 viewModel.handleParagraphFramesMeasured(records, viewportHeight: viewportSize.height)
@@ -4162,6 +4176,7 @@ struct ReaderView: View {
                 )
             }
 
+            if !paragraph.footnotes.isEmpty {
             HStack(spacing: 8) {
                 ForEach(paragraph.footnotes) { footnote in
                     Button {
@@ -4181,32 +4196,15 @@ struct ReaderView: View {
                     .accessibilityLabel("Mở chú thích \(footnote.marker)")
                 }
 
-                if paragraph.headingLevel == nil {
-                    Button {
-                        viewModel.beginNewHighlight(for: paragraph, spanTwoParagraphs: false)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "highlighter")
-                            Text("Tô sáng 2 dòng")
-                        }
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(activeCanvasForeground.opacity(0.62))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(activeCanvasForeground.opacity(0.07), in: Capsule())
-                    }
-                    .accessibilityLabel("Tô sáng qua hai dòng và thêm ghi chú cho đoạn \(paragraph.index + 1)")
                 }
-
-                Spacer()
-
-                Text("§\(paragraph.index + 1)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(activeCanvasForeground.opacity(0.36))
             }
+
+
+            if viewModel.showToolbars {
 
             ForEach(matchingHighlights.filter { $0.paragraphIndex == paragraph.index }) { note in
                 inlineSavedNoteCard(note: note)
+            }
             }
         }
         .padding(isPulsed ? 10 : 2)
