@@ -30,10 +30,14 @@ final class PadmaTabletTests: XCTestCase {
             return
         }
         capture("TabletReaderLandscape")
+        XCTAssertGreaterThan(pdf.frame.width, app.frame.width * 0.88)
+        XCTAssertGreaterThan(pdf.frame.height, app.frame.height * 0.72)
         pdf.swipeLeft()
         capture("TabletNext")
         device.orientation = .portrait
         capture("TabletReaderPortrait")
+        XCTAssertGreaterThan(pdf.frame.width, app.frame.width * 0.88)
+        XCTAssertGreaterThan(pdf.frame.height, app.frame.height * 0.72)
         XCTAssertTrue(pdf.exists)
         XCTAssertGreaterThan(app.frame.height, app.frame.width)
         app.buttons["Đóng"].firstMatch.tap()

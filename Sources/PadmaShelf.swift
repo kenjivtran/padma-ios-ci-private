@@ -87,7 +87,7 @@ struct PadmaShelf: View {
             PadmaSampleCache.shared.clear()
         }
         .onChange(of: accountID) { _, _ in selection = nil }
-        .sheet(item: $selection) { PadmaReading(book: $0, accountID: accountID).id(PadmaTitle.pageKey(account: accountID, book: $0.id)) }
+        .modifier(PadmaReaderPresentation(selection: $selection, accountID: accountID))
     }
     private func card(_ book: PadmaTitle) -> some View {
         Button { selection = book } label: {
@@ -100,6 +100,24 @@ struct PadmaShelf: View {
                 Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử").font(.caption).foregroundStyle(.teal)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("padma-book-" + book.id)
+    }
+}
+
+private struct PadmaReaderPresentation: ViewModifier {
+    @Binding var selection: PadmaTitle?
+    let accountID: String
+
+    private func reader(_ book: PadmaTitle) -> some View {
+        PadmaReading(book: book, accountID: accountID)
+            .id(PadmaTitle.pageKey(account: accountID, book: book.id))
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            content.fullScreenCover(item: $selection) { reader($0) }
+        } else {
+            content.sheet(item: $selection) { reader($0) }
+        }
     }
 }
 
