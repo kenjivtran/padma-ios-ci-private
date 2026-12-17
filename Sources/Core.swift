@@ -2818,6 +2818,7 @@ enum WakaSampleCatalog {
 
 // MARK: - Shared Observable AppState (All Features F01–F24)
 
+@MainActor
 final class AppState: ObservableObject {
     // Catalog
     let books: [Book] = WakaSampleCatalog.books
