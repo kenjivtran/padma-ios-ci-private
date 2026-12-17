@@ -3448,8 +3448,8 @@ struct ReaderView: View {
             )
             .presentationDetents([.fraction(0.42), .medium])
         }
-        .sheet(item: $viewModel.activeHighlightDraft) { _ in
-            ReaderHighlightEditorSheet(viewModel: viewModel)
+        .sheet(item: $viewModel.activeHighlightDraft) { initialDraft in
+            ReaderHighlightEditorSheet(viewModel: viewModel, initialDraft: initialDraft)
                 .presentationDetents([.medium, .large])
                 .interactiveDismissDisabled(true)
         }
@@ -5156,18 +5156,28 @@ private struct ReaderFootnoteDetailSheet: View {
 
 // MARK: - F09 & F17 Multi-Line Highlight Editor & Highlights Drawer
 
+enum HighlightRangePolicy {
+    static func endOffset(start: Int, targetLength: Int, spanning: Bool) -> Int {
+        let length = max(0, targetLength)
+        let minimum = spanning ? 0 : min(length, max(0, start)) + 8
+        return min(length, max(80, minimum))
+    }
+}
+
 private struct ReaderHighlightEditorSheet: View {
+    @State private var confirmingDelete = false
+    @State private var confirmingDiscard = false
     @ObservedObject var viewModel: WakaReaderViewModel
+    @State var initialDraft: WakaReaderViewModel.HighlightEditorDraft
 
     var body: some View {
         NavigationStack {
             if let draft = viewModel.activeHighlightDraft {
-                let startParaText = viewModel.chapters[safe: draft.chapterIndex]?
-                    .paragraphs[safe: draft.startParagraphIndex]?.text ?? ""
-                let endParaText = viewModel.chapters[safe: draft.chapterIndex]?
-                    .paragraphs[safe: draft.endParagraphIndex]?.text ?? startParaText
-                let nextParaExists = viewModel.chapters[safe: draft.chapterIndex]?
-                    .paragraphs[safe: draft.startParagraphIndex + 1] != nil
+                let chapter = viewModel.chapters.first { $0.index == draft.chapterIndex }
+                    ?? viewModel.chapters[safe: draft.chapterIndex]
+                let startParaText = chapter?.paragraphs[safe: draft.startParagraphIndex]?.text ?? ""
+                let endParaText = chapter?.paragraphs[safe: draft.endParagraphIndex]?.text ?? startParaText
+                let nextParaExists = chapter?.paragraphs[safe: draft.startParagraphIndex + 1] != nil
 
                 Form {
                     Section("Phạm vi tô sáng (Qua 2 dòng / Nối 2 đoạn)") {
@@ -5181,13 +5191,13 @@ private struct ReaderHighlightEditorSheet: View {
                             Toggle("Tô sáng kéo dài qua đoạn kế tiếp", isOn: Binding(
                                 get: { draft.endParagraphIndex > draft.startParagraphIndex },
                                 set: { spanNext in
-                                    viewModel.activeHighlightDraft?.endParagraphIndex = spanNext
-                                        ? (draft.startParagraphIndex + 1)
-                                        : draft.startParagraphIndex
-                                    let targetMax = spanNext
-                                        ? (viewModel.chapters[safe: draft.chapterIndex]?.paragraphs[safe: draft.startParagraphIndex + 1]?.text.count ?? 40)
-                                        : startParaText.count
-                                    viewModel.activeHighlightDraft?.endCharOffset = max(12, min(80, targetMax))
+                                    var updated = draft
+                                    updated.endParagraphIndex = draft.startParagraphIndex + (spanNext ? 1 : 0)
+                                    guard let paragraph = chapter?.paragraphs[safe: updated.endParagraphIndex] else { return }
+                                    updated.endCharOffset = HighlightRangePolicy.endOffset(
+                                        start: draft.startCharOffset, targetLength: paragraph.text.count, spanning: spanNext
+                                    )
+                                    viewModel.activeHighlightDraft = updated
                                 }
                             ))
                             .tint(WakaTheme.teal)
@@ -5265,9 +5275,13 @@ private struct ReaderHighlightEditorSheet: View {
                        let existingNote = viewModel.highlights.first(where: { $0.id == existingID }) {
                         Section {
                             Button(role: .destructive) {
-                                viewModel.deleteHighlight(existingNote)
+                                confirmingDelete = true
                             } label: {
                                 Label("Xóa đánh dấu & ghi chú này", systemImage: "trash.fill")
+                            }
+                            .confirmationDialog("Xóa đánh dấu và ghi chú?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                                Button("Xóa", role: .destructive) { viewModel.deleteHighlight(existingNote) }
+                                Button("Hủy", role: .cancel) {}
                             }
                         }
                     }
@@ -5277,7 +5291,15 @@ private struct ReaderHighlightEditorSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Hủy") {
-                            viewModel.cancelHighlightEditorWithoutSaving()
+                            if draft != initialDraft {
+                                confirmingDiscard = true
+                            } else {
+                                viewModel.cancelHighlightEditorWithoutSaving()
+                            }
+                        }
+                        .confirmationDialog("Bỏ thay đổi chưa lưu?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                            Button("Bỏ thay đổi", role: .destructive) { viewModel.cancelHighlightEditorWithoutSaving() }
+                            Button("Tiếp tục sửa", role: .cancel) {}
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
