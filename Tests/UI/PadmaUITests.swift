@@ -5,6 +5,11 @@ final class PadmaUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
+        // A previous test may have persisted another tab.
+        let homeTab = app.buttons["Trang chủ"].firstMatch
+        if homeTab.waitForExistence(timeout: 5), !homeTab.isSelected {
+            homeTab.tap()
+        }
         func capture(_ title: String) {
             let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             item.name = title

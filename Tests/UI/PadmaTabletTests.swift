@@ -7,6 +7,11 @@ final class PadmaTabletTests: XCTestCase {
         device.orientation = .portrait
         defer { device.orientation = .portrait }
         app.launch()
+        // A previous test may have persisted another tab.
+        let homeTab = app.buttons["Trang chủ"].firstMatch
+        if homeTab.waitForExistence(timeout: 5), !homeTab.isSelected {
+            homeTab.tap()
+        }
         func capture(_ title: String) {
             sleep(2)
             let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
