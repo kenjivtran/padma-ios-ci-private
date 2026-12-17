@@ -1,0 +1,42 @@
+import XCTest
+
+final class PadmaTabletTests: XCTestCase {
+    @MainActor func testTabletLayout() throws {
+        let device = XCUIDevice.shared
+        let app = XCUIApplication()
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        app.launch()
+        func capture(_ title: String) {
+            sleep(2)
+            let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            item.name = title
+            item.lifetime = .keepAlways
+            add(item)
+        }
+        let book = app.buttons["padma-book-2307"]
+        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        capture("TabletHomePortrait")
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+        device.orientation = .landscapeLeft
+        capture("TabletHomeLandscape")
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(book.isHittable)
+        book.tap()
+        let pdf = app.descendants(matching: .any)["padma-pdf"]
+        guard pdf.waitForExistence(timeout: 55) else {
+            capture("TabletReaderFailed")
+            XCTFail("Reader missing")
+            return
+        }
+        capture("TabletReaderLandscape")
+        pdf.swipeLeft()
+        capture("TabletNext")
+        device.orientation = .portrait
+        capture("TabletReaderPortrait")
+        XCTAssertTrue(pdf.exists)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+        app.buttons["Đóng"].firstMatch.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 8))
+    }
+}
