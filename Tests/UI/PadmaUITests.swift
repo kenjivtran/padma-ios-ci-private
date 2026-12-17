@@ -28,5 +28,38 @@ final class PadmaUITests: XCTestCase {
         XCTAssertTrue(pdf.waitForExistence(timeout: 55))
         sleep(2)
         capture("Reopened")
+        func changeAccount(_ id: String, photo: String) {
+            app.buttons["Đóng"].firstMatch.tap()
+            let change = app.buttons["Đổi TK"]
+            XCTAssertTrue(change.waitForExistence(timeout: 8))
+            change.tap()
+            let target = app.buttons["acct-switch-" + id]
+            for _ in 0..<5 {
+                if target.waitForExistence(timeout: 2) && target.isHittable { break }
+                app.swipeUp()
+            }
+            capture(photo + "Selector")
+            XCTAssertTrue(target.isHittable)
+            target.tap()
+            let selected = NSPredicate(format: "value == %@", "Đang hoạt động")
+            let ready = XCTNSPredicateExpectation(predicate: selected, object: target)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
+            app.tabBars.buttons["Trang chủ"].firstMatch.tap()
+            XCTAssertTrue(book.waitForExistence(timeout: 8))
+            capture(photo + "Home")
+            book.tap()
+            XCTAssertTrue(pdf.waitForExistence(timeout: 55))
+            sleep(2)
+            capture(photo)
+        }
+        changeAccount("acct-user-b", photo: "ProfileB")
+        changeAccount("acct-user-a", photo: "ProfileA")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        book.tap()
+        XCTAssertTrue(pdf.waitForExistence(timeout: 55))
+        sleep(2)
+        capture("Restarted")
     }
 }

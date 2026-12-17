@@ -3122,6 +3122,7 @@ fileprivate struct AcctF16AccountDevicesSection: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(acct.shortSlotLabel) \(acct.fullName), vai trò \(acct.role.displayTitle)")
                         .accessibilityValue(isCurrent ? "Đang hoạt động" : "Chạm để chuyển sang tài khoản này")
+                        .accessibilityIdentifier("acct-switch-" + acct.id)
                     }
                 }
 
