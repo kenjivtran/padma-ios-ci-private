@@ -79,7 +79,7 @@ extension Color {
                 255
             )
         case 8:
-            (r, g, b, a) = (
+            (a, r, g, b) = (
                 intValue >> 24,
                 intValue >> 16 & 0xFF,
                 intValue >> 8 & 0xFF,

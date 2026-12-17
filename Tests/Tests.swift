@@ -2099,12 +2099,14 @@ private final class WakaTestStateCoordinator {
 
     // MARK: F16 - Account Switching & Local Mock QR / OTP Verification
 
-    func switchAccount(to accountID: String, defaultRole: AccountRoleState = .trialReader) throws {
+    func switchAccount(to accountID: String, defaultRole: AccountRoleState? = nil) throws {
         if activeAudioSource != nil {
             try pauseAudioByUser()
         }
-        ensureAccountExists(accountID, defaultRole: defaultRole)
+        ensureAccountExists(accountID, defaultRole: defaultRole ?? .trialReader)
         activeAccountID = accountID
+        // Explicit fixture roles also apply to pre-seeded accounts. Plain switches retain prior state.
+        if let defaultRole { accounts[accountID]?.roleState = defaultRole }
         navigationStack.removeAll()
         try persistToDisk()
     }
@@ -2112,7 +2114,9 @@ private final class WakaTestStateCoordinator {
     func authenticateWithMockOTP(accountID: String, otpCode: String) throws -> Bool {
         // Strictly deterministic local mock OTP; no SMS or network call
         guard otpCode == "246810" else { return false }
-        try switchAccount(to: accountID, defaultRole: .trialReader)
+        // OTP authenticates without downgrading an existing member.
+        try switchAccount(to: accountID)
+        if currentWorkspace.roleState == .guest { try setRoleState(.trialReader) }
         return true
     }
 
