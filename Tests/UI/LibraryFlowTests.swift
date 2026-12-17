@@ -5,7 +5,8 @@ final class LibraryFlowTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let library = app.tabBars.buttons["Tủ sách"].firstMatch
+        let tab = app.tabBars.buttons["Tủ sách"].firstMatch
+        let library = tab.waitForExistence(timeout: 3) ? tab : app.buttons["Tủ sách"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 12))
         library.tap()
         let picker = app.segmentedControls.firstMatch

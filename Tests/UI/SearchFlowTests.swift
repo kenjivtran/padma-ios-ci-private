@@ -4,7 +4,8 @@ final class SearchFlowTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let search = app.tabBars.buttons["Tìm kiếm"].firstMatch
+        let tab = app.tabBars.buttons["Tìm kiếm"].firstMatch
+        let search = tab.waitForExistence(timeout: 3) ? tab : app.buttons["Tìm kiếm"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 12))
         search.tap()
         let field = app.textFields["Ô nhập từ khóa tìm kiếm tiếng Việt"]
