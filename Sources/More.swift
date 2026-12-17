@@ -1540,7 +1540,18 @@ fileprivate final class MoreHubStore: ObservableObject {
         let secondary = decode(backup)
         let useBackup = primary == nil || MoreStorageCheck.preferBackup(primary: primary?.storageRevision, backup: secondary?.storageRevision)
         let chosen = useBackup ? secondary : primary
-        self.snapshot = chosen ?? Self.makeInitialSnapshot()
+        var restored = chosen ?? Self.makeInitialSnapshot()
+        let count = restored.accounts.count
+        let extra: [(String, String, AccountRoleState)] = [
+            ("acc-trial", "Phạm Hoàng Yến", .trialReader),
+            ("acc-expired", "Lê Thu Hà", .expiredMember)
+        ]
+        for (id, name, role) in extra where !restored.accounts.contains(where: { $0.id == id }) {
+            restored.accounts.append(MoreAccountProfile(id: id, displayName: name, handle: id,
+                deviceLabel: "Thiết bị thử", role: role, purchasedBookIDs: [], activatedOrgCodes: []))
+        }
+        let migrated = restored.accounts.count != count
+        self.snapshot = restored
         revision = chosen?.storageRevision ?? 0
         writesBlocked = (exists && raw == nil) || (chosen == nil && (exists || backup != nil))
         if !writesBlocked {
@@ -1556,7 +1567,7 @@ fileprivate final class MoreHubStore: ObservableObject {
         }
         if writesBlocked {
             showToast("Không thể phục hồi an toàn. Đã khóa ghi để bảo toàn dữ liệu cũ.")
-        } else if chosen == nil || raw != backup {
+        } else if migrated || chosen == nil || raw != backup {
             persistNow()
         }
 
@@ -3032,7 +3043,7 @@ fileprivate final class MoreHubStore: ObservableObject {
 // MARK: - Public Module Root View: MoreView()
 
 enum MoreProfileLink {
-    static let ids = ["userA": "acc-minh-anh", "userB": "acc-quoc-bao", "guest": "acc-guest"]
+    static let ids = ["userA": "acc-minh-anh", "userB": "acc-quoc-bao", "guest": "acc-guest", "userTrial": "acc-trial", "userExpired": "acc-expired"]
     static func core(_ local: String) -> String? { ids.first { $0.value == local }?.key }
 
     @MainActor static func apply(_ id: String) {

@@ -38,6 +38,25 @@ struct PadmaTitle: Identifiable {
     }()
 }
 
+@MainActor
+final class PadmaSampleCache {
+    static let shared = PadmaSampleCache()
+    private let files = NSCache<NSURL, NSData>()
+    init() {
+        files.countLimit = 3
+        files.totalCostLimit = 64 * 1024 * 1024
+    }
+    func insert(_ data: Data, url: URL) {
+        guard data.count <= files.totalCostLimit, PadmaTitle.trusted(url.absoluteString) != nil else { return }
+        files.setObject(data as NSData, forKey: url as NSURL, cost: data.count)
+    }
+    func document(_ url: URL) -> PDFDocument? {
+        guard let data = files.object(forKey: url as NSURL) else { return nil }
+        return PDFDocument(data: data as Data)
+    }
+    func clear() { files.removeAllObjects() }
+}
+
 struct PadmaShelf: View {
     let accountID: String
     @State private var selection: PadmaTitle?
@@ -64,6 +83,9 @@ struct PadmaShelf: View {
             }
         }
         .padding(.horizontal, 16)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            PadmaSampleCache.shared.clear()
+        }
         .sheet(item: $selection) { PadmaReading(book: $0, accountID: accountID).id(PadmaTitle.pageKey(account: accountID, book: $0.id)) }
     }
     private func card(_ book: PadmaTitle) -> some View {
@@ -105,6 +127,11 @@ private struct PadmaReading: View {
                 guard !book.pdf.isEmpty else { return }
                 guard let url = PadmaTitle.trusted(book.pdf) else { failed = true; return }
                 do {
+                    try Task.checkCancellation()
+                    if book.sample, let cached = PadmaSampleCache.shared.document(url), !cached.isLocked, cached.pageCount > 0 {
+                        document = cached
+                        return
+                    }
                     var request = URLRequest(url: url)
                     request.timeoutInterval = 45
                     let (file, response) = try await URLSession.shared.download(for: request)
@@ -114,9 +141,11 @@ private struct PadmaReading: View {
                           PadmaTitle.trusted(http.url?.absoluteString ?? "") != nil,
                           let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                           size > 0, size <= 256 * 1024 * 1024,
-                          let doc = PDFDocument(data: try Data(contentsOf: file, options: .mappedIfSafe)),
+                          let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                          let doc = PDFDocument(data: data),
                           !doc.isLocked, doc.pageCount > 0 else { if !Task.isCancelled { failed = true }; return }
                     try Task.checkCancellation()
+                    if book.sample { PadmaSampleCache.shared.insert(data, url: url) }
                     document = doc
                 } catch { if !Task.isCancelled { failed = true } }
             }

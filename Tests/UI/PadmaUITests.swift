@@ -46,9 +46,14 @@ final class PadmaUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
             app.tabBars.buttons["Trang chủ"].firstMatch.tap()
             XCTAssertTrue(book.waitForExistence(timeout: 8))
+            sleep(1)
             capture(photo + "Home")
             book.tap()
-            XCTAssertTrue(pdf.waitForExistence(timeout: 55))
+            guard pdf.waitForExistence(timeout: 55) else {
+                capture(photo + "Failed")
+                XCTFail("PDF unavailable after account change")
+                return
+            }
             sleep(2)
             capture(photo)
         }
