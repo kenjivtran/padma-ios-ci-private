@@ -1,0 +1,47 @@
+name: iOS Simulator
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare iPhone
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+          id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if ".iOS-" in k for d in v if d["name"].startswith("iPhone")))')
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id" || xcrun simctl bootstatus "$id" -b
+      - name: Build WakaLocal
+        run: |
+          set -eo pipefail
+          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "id=$PHONE" -derivedDataPath Build -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+      - name: Launch app and capture screen
+        run: |
+          set -eu
+          xcrun simctl install "$PHONE" Build/Build/Products/Debug-iphonesimulator/WakaLocal.app
+          xcrun simctl launch "$PHONE" local.padma.WakaLocal
+          sleep 8
+          xcrun simctl io "$PHONE" screenshot launch.png
+      - name: Run XCTest
+        if: success() || failure()
+        run: |
+          set -eo pipefail
+          test -f launch.png || exit 1
+          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "id=$PHONE" -derivedDataPath Build -configuration Debug -parallel-testing-enabled NO -resultBundlePath Results.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 | tee tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-evidence
+          retention-days: 3
+          path: |
+            *.log
+            launch.png
+            Results.xcresult
