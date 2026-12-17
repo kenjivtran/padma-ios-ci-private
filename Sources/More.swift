@@ -3031,6 +3031,16 @@ fileprivate final class MoreHubStore: ObservableObject {
 
 // MARK: - Public Module Root View: MoreView()
 
+enum MoreProfileLink {
+    static let ids = ["userA": "acc-minh-anh", "userB": "acc-quoc-bao", "guest": "acc-guest"]
+    static func core(_ local: String) -> String? { ids.first { $0.value == local }?.key }
+
+    @MainActor static func apply(_ id: String) {
+        guard let local = ids[id] else { return }
+        MoreHubStore.shared.switchAccount(to: local)
+    }
+}
+
 struct MoreView: View {
     @StateObject private var store = MoreHubStore.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -6950,6 +6960,7 @@ fileprivate struct MoreVIPStorefrontView: View {
 // MARK: - F16 Account Switch & F17 Dual-Device Conflict Lab View
 
 fileprivate struct MoreSyncAndAccountsView: View {
+    @EnvironmentObject private var session: AppState
     @ObservedObject var store: MoreHubStore
     @State private var simulatedOTP: String = "246810"
 
@@ -6967,7 +6978,8 @@ fileprivate struct MoreSyncAndAccountsView: View {
                     ForEach(store.snapshot.accounts) { acc in
                         let isCurrent = acc.id == store.snapshot.activeAccountID
                         Button {
-                            store.switchAccount(to: acc.id)
+                            guard let core = MoreProfileLink.core(acc.id), core != session.activeAccountID else { return }
+                            session.switchAccount(to: core)
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {

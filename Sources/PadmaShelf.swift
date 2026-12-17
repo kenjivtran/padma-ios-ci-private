@@ -76,7 +76,7 @@ struct PadmaShelf: View {
                 Text(book.title).font(.caption.bold()).lineLimit(3)
                 Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử").font(.caption).foregroundStyle(.teal)
             }
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityIdentifier("padma-book-" + book.id)
     }
 }
 
@@ -129,6 +129,7 @@ private struct PadmaPages: UIViewRepresentable {
     let key: String
     func makeUIView(context: Context) -> PDFView {
         let v = PadmaPDFView()
+        v.accessibilityIdentifier = "padma-pdf"
         v.displayMode = .singlePage
         v.displayDirection = .horizontal
         v.usePageViewController(true)

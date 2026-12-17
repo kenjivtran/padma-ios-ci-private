@@ -36,6 +36,12 @@ jobs:
           set -eo pipefail
           test -f launch.png || exit 1
           xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "id=$PHONE" -derivedDataPath Build -configuration Debug -parallel-testing-enabled NO -resultBundlePath Results.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 | tee tests.log
+      - name: Export UI evidence
+        if: always()
+        run: |
+          if test -d Results.xcresult; then
+            xcrun xcresulttool export attachments --path Results.xcresult --output-path screens
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -44,4 +50,4 @@ jobs:
           path: |
             *.log
             launch.png
-            Results.xcresult
+            screens/

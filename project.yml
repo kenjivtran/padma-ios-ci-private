@@ -32,16 +32,28 @@ targets:
   WakaLocalTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - path: Tests
+        excludes: ["UI/**"]
     dependencies:
       - target: WakaLocal
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.padma.WakaLocalTests
+  WakaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/UI]
+    dependencies:
+      - target: WakaLocal
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.padma.WakaUITests
+        TEST_TARGET_NAME: WakaLocal
 schemes:
   WakaLocal:
     build:
       targets:
         WakaLocal: all
     test:
-      targets: [WakaLocalTests]
+      targets: [WakaLocalTests, WakaUITests]

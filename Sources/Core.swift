@@ -5075,6 +5075,7 @@ struct WakaLocalApp: App {
                 .preferredColorScheme(appState.userSettings.preferDarkAppearance ? .dark : nil)
                 .onChange(of: appState.activeAccountID, initial: true) { _, id in
                     WakaAudioEngine.shared.switchAccount(to: id)
+                    MoreProfileLink.apply(id)
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     switch newPhase {
