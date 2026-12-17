@@ -24,17 +24,26 @@ final class PadmaTabletTests: XCTestCase {
         XCTAssertTrue(book.isHittable)
         book.tap()
         let pdf = app.descendants(matching: .any)["padma-pdf"]
+        func verifyPage(_ page: Int) {
+            let target = NSPredicate(format: "value BEGINSWITH %@", "Trang \(page) / ")
+            let ready = XCTNSPredicateExpectation(predicate: target, object: pdf)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed,
+                           "Expected page \(page), got \(String(describing: pdf.value))")
+        }
         guard pdf.waitForExistence(timeout: 55) else {
             capture("TabletReaderFailed")
             XCTFail("Reader missing")
             return
         }
+        verifyPage(1)
         capture("TabletReaderLandscape")
         XCTAssertGreaterThan(pdf.frame.width, app.frame.width * 0.88)
         XCTAssertGreaterThan(pdf.frame.height, app.frame.height * 0.72)
         pdf.swipeLeft()
+        verifyPage(2)
         capture("TabletNext")
         device.orientation = .portrait
+        verifyPage(2)
         capture("TabletReaderPortrait")
         XCTAssertGreaterThan(pdf.frame.width, app.frame.width * 0.88)
         XCTAssertGreaterThan(pdf.frame.height, app.frame.height * 0.72)

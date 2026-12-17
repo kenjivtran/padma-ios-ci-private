@@ -13,20 +13,29 @@ final class PadmaUITests: XCTestCase {
         }
         let book = app.buttons["padma-book-2307"]
         let pdf = app.descendants(matching: .any)["padma-pdf"]
+        func verifyPage(_ page: Int) {
+            let target = NSPredicate(format: "value BEGINSWITH %@", "Trang \(page) / ")
+            let ready = XCTNSPredicateExpectation(predicate: target, object: pdf)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed,
+                           "Expected page \(page), got \(String(describing: pdf.value))")
+        }
         XCTAssertTrue(book.waitForExistence(timeout: 15))
         capture("Home")
         book.tap()
         XCTAssertTrue(pdf.waitForExistence(timeout: 55))
         sleep(2)
+        verifyPage(1)
         capture("First")
         pdf.swipeLeft()
         sleep(2)
+        verifyPage(2)
         capture("Next")
         app.buttons["Đóng"].firstMatch.tap()
         XCTAssertTrue(book.waitForExistence(timeout: 5))
         book.tap()
         XCTAssertTrue(pdf.waitForExistence(timeout: 55))
         sleep(2)
+        verifyPage(2)
         capture("Reopened")
         func changeAccount(_ id: String, photo: String) {
             app.buttons["Đóng"].firstMatch.tap()
@@ -55,6 +64,7 @@ final class PadmaUITests: XCTestCase {
                 return
             }
             sleep(2)
+            verifyPage(id == "acct-user-b" ? 1 : 2)
             capture(photo)
         }
         changeAccount("acct-user-b", photo: "ProfileB")
@@ -65,6 +75,7 @@ final class PadmaUITests: XCTestCase {
         book.tap()
         XCTAssertTrue(pdf.waitForExistence(timeout: 55))
         sleep(2)
+        verifyPage(2)
         capture("Restarted")
     }
 }

@@ -61,6 +61,12 @@ struct PadmaShelf: View {
     let accountID: String
     @State private var selection: PadmaTitle?
     @State private var all = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var cardWidth: CGFloat {
+        if typeSize.isAccessibilitySize { return 188 }
+        return sizeClass == .regular ? 162 : 136
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -71,13 +77,13 @@ struct PadmaShelf: View {
             if PadmaTitle.catalog.isEmpty {
                 Text("Chưa tải được danh mục Padma.")
             } else if all {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 16)], spacing: 20) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth - 6), spacing: 16)], spacing: 20) {
                     ForEach(PadmaTitle.catalog) { card($0) }
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(PadmaTitle.catalog) { card($0).frame(width: 136) }
+                        ForEach(PadmaTitle.catalog) { card($0).frame(width: cardWidth) }
                     }
                 }
             }
@@ -95,8 +101,8 @@ struct PadmaShelf: View {
                 AsyncImage(url: PadmaTitle.trusted(book.cover)) { phase in
                     if let image = phase.image { image.resizable().scaledToFit() }
                     else { Image(systemName: "book.closed").font(.largeTitle) }
-                }.frame(maxWidth: .infinity).frame(height: 174)
-                Text(book.title).font(.caption.bold()).lineLimit(3)
+                }.frame(maxWidth: .infinity).frame(height: cardWidth * 1.28)
+                Text(book.title).font(.caption.bold()).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử").font(.caption).foregroundStyle(.teal)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("padma-book-" + book.id)
@@ -226,6 +232,16 @@ struct PadmaPageGate {
 }
 
 private final class PadmaPDFView: PDFView {
+    override var accessibilityValue: String? {
+        get {
+            guard gate.ready, !gate.closed, let doc = document, let page = currentPage else { return nil }
+            let index = doc.index(for: page)
+            guard (0..<doc.pageCount).contains(index) else { return nil }
+            return "Trang \(index + 1) / \(doc.pageCount)"
+        }
+        set { super.accessibilityValue = newValue }
+    }
+
     var resumeIndex: Int? {
         didSet { if let index = resumeIndex { gate = PadmaPageGate(target: index) } }
     }
