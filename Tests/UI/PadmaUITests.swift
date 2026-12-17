@@ -30,7 +30,7 @@ final class PadmaUITests: XCTestCase {
         capture("Reopened")
         func changeAccount(_ id: String, photo: String) {
             app.buttons["Đóng"].firstMatch.tap()
-            let change = app.buttons["Đổi TK"]
+            let change = app.buttons["Chuyển đổi tài khoản thử nghiệm"]
             XCTAssertTrue(change.waitForExistence(timeout: 8))
             change.tap()
             let target = app.buttons["acct-switch-" + id]
