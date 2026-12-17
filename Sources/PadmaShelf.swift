@@ -86,6 +86,7 @@ struct PadmaShelf: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             PadmaSampleCache.shared.clear()
         }
+        .onChange(of: accountID) { _, _ in selection = nil }
         .sheet(item: $selection) { PadmaReading(book: $0, accountID: accountID).id(PadmaTitle.pageKey(account: accountID, book: $0.id)) }
     }
     private func card(_ book: PadmaTitle) -> some View {
@@ -97,7 +98,7 @@ struct PadmaShelf: View {
                 }.frame(maxWidth: .infinity).frame(height: 174)
                 Text(book.title).font(.caption.bold()).lineLimit(3)
                 Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử").font(.caption).foregroundStyle(.teal)
-            }
+            }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("padma-book-" + book.id)
     }
 }

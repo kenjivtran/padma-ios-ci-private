@@ -5632,7 +5632,7 @@ struct HomeView: View {
                         .id("home-categories")
 
                     PadmaShelf(accountID: appState.activeAccountID)
-                    .id(appState.activeAccountID)
+                    .id("padma-shelf")
 
                     ForEach(appState.orderedHomeSections) { section in
                         HomeSectionBlock(section: section, isRegularWidth: sizeClass == .regular)
