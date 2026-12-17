@@ -16,4 +16,26 @@ final class HighlightRangeTests: XCTestCase {
             }
         }
     }
+
+    func testInvalidParagraphBoundsNeverAccessText() {
+        for (first, last) in [(1, 0), (-1, 0), (0, Int.max), (2, 2)] {
+            XCTAssertEqual(HighlightRangePolicy.excerpt(first: first, last: last, start: 0, end: 1, count: 2) { _ in
+                XCTFail("Unexpected paragraph lookup")
+                return ""
+            }, "")
+        }
+    }
+
+    func testWhitespaceSeparatorsAndInvalidOffsetsCannotBecomeNotes() {
+        for (start, end) in [(0, 1), (-1, 1), (0, 2)] {
+            XCTAssertEqual(HighlightRangePolicy.excerpt(first: 0, last: 1, start: start, end: end, count: 2) { _ in " " }, "")
+        }
+        XCTAssertEqual(HighlightRangePolicy.excerpt(first: 0, last: 0, start: 2, end: 1, count: 1) { _ in "abc" }, "")
+        XCTAssertEqual(HighlightRangePolicy.excerpt(first: 0, last: 0, start: 0, end: 4, count: 1) { _ in "abc" }, "")
+    }
+
+    func testUnicodeOffsetsAcrossParagraphs() {
+        let paragraphs = ["a🌕", "ốb"]
+        XCTAssertEqual(HighlightRangePolicy.excerpt(first: 0, last: 1, start: 1, end: 1, count: 2) { paragraphs[$0] }, "🌕 / ố")
+    }
 }

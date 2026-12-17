@@ -3010,35 +3010,19 @@ private final class WakaReaderViewModel: ObservableObject {
     }
 
     func extractDraftHighlightedText(_ draft: HighlightEditorDraft) -> String {
-        guard let chapter = chapters.first(where: { $0.index == draft.chapterIndex }) ?? chapters[safe: draft.chapterIndex] else {
-            return ""
-        }
-        if draft.startParagraphIndex == draft.endParagraphIndex {
-            guard let para = chapter.paragraphs[safe: draft.startParagraphIndex] else { return "" }
-            return para.text.safeSubstring(startOffset: draft.startCharOffset, endOffset: draft.endCharOffset)
-        } else {
-            var chunks: [String] = []
-            for pIdx in draft.startParagraphIndex...draft.endParagraphIndex {
-                guard let para = chapter.paragraphs[safe: pIdx] else { continue }
-                if pIdx == draft.startParagraphIndex {
-                    chunks.append(para.text.safeSubstring(startOffset: draft.startCharOffset, endOffset: para.text.count))
-                } else if pIdx == draft.endParagraphIndex {
-                    chunks.append(para.text.safeSubstring(startOffset: 0, endOffset: draft.endCharOffset))
-                } else {
-                    chunks.append(para.text)
-                }
-            }
-            return chunks.joined(separator: " / ")
-        }
+        guard draft.chapterIndex >= 0,
+              let chapter = chapters.first(where: { $0.index == draft.chapterIndex }) ?? chapters[safe: draft.chapterIndex] else { return "" }
+        return HighlightRangePolicy.excerpt(
+            first: draft.startParagraphIndex, last: draft.endParagraphIndex,
+            start: draft.startCharOffset, end: draft.endCharOffset,
+            count: chapter.paragraphs.count
+        ) { chapter.paragraphs[$0].text }
     }
 
     func commitHighlightDraft() {
         guard let draft = activeHighlightDraft else { return }
         let excerpt = extractDraftHighlightedText(draft)
-        guard !excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            activeHighlightDraft = nil
-            return
-        }
+        guard !excerpt.isEmpty else { return }
 
         let noteID = draft.existingNoteID ?? draft.id
         let existingRev = highlights.first(where: { $0.id == noteID })?.revision ?? 0
@@ -5157,6 +5141,21 @@ private struct ReaderFootnoteDetailSheet: View {
 // MARK: - F09 & F17 Multi-Line Highlight Editor & Highlights Drawer
 
 enum HighlightRangePolicy {
+    static func excerpt(first: Int, last: Int, start: Int, end: Int,
+                        count: Int, text: (Int) -> String) -> String {
+        guard first >= 0, first <= last, last < count, start >= 0, end >= 0 else { return "" }
+        var chunks: [String] = []
+        for index in first...last {
+            let paragraph = text(index)
+            let lower = index == first ? start : 0
+            let upper = index == last ? end : paragraph.count
+            guard lower <= upper, upper <= paragraph.count else { return "" }
+            chunks.append(paragraph.safeSubstring(startOffset: lower, endOffset: upper))
+        }
+        guard chunks.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return "" }
+        return chunks.joined(separator: " / ")
+    }
+
     static func endOffset(start: Int, targetLength: Int, spanning: Bool) -> Int {
         let length = max(0, targetLength)
         let minimum = spanning ? 0 : min(length, max(0, start)) + 8
@@ -5175,13 +5174,14 @@ private struct ReaderHighlightEditorSheet: View {
             if let draft = viewModel.activeHighlightDraft {
                 let chapter = viewModel.chapters.first { $0.index == draft.chapterIndex }
                     ?? viewModel.chapters[safe: draft.chapterIndex]
+                let excerpt = viewModel.extractDraftHighlightedText(draft)
                 let startParaText = chapter?.paragraphs[safe: draft.startParagraphIndex]?.text ?? ""
                 let endParaText = chapter?.paragraphs[safe: draft.endParagraphIndex]?.text ?? startParaText
                 let nextParaExists = chapter?.paragraphs[safe: draft.startParagraphIndex + 1] != nil
 
                 Form {
                     Section("Phạm vi tô sáng (Qua 2 dòng / Nối 2 đoạn)") {
-                        Text("“\(viewModel.extractDraftHighlightedText(draft))”")
+                        Text(excerpt.isEmpty ? "Hãy chọn lại đoạn văn trước khi lưu." : "“\(excerpt)”")
                             .font(.subheadline.italic())
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -5306,6 +5306,7 @@ private struct ReaderHighlightEditorSheet: View {
                         Button("Lưu") {
                             viewModel.commitHighlightDraft()
                         }
+                        .disabled(excerpt.isEmpty)
                         .fontWeight(.bold)
                     }
                 }
