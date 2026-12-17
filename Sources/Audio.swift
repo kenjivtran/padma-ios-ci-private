@@ -4,6 +4,28 @@ import MediaPlayer
 import Network
 import UIKit
 
+enum AudioSeekPolicy {
+    static func position(_ target: Double, duration: Double) -> Double? {
+        guard duration.isFinite, duration > 0, target.isFinite else { return nil }
+        return min(duration, max(0, target))
+    }
+}
+
+struct AudioInterruptionGate {
+    private var pendingGeneration: UInt64?
+
+    mutating func begin(generation: UInt64, playing: Bool) {
+        if playing { pendingGeneration = generation }
+    }
+
+    mutating func cancel() { pendingGeneration = nil }
+
+    mutating func consume(generation: UInt64, userPaused: Bool, allowed: Bool) -> Bool {
+        defer { cancel() }
+        return pendingGeneration == generation && !userPaused && allowed
+    }
+}
+
 // MARK: - Formatting & Checksum Utilities
 
 private enum WakaAudioFormat {
@@ -1495,7 +1517,7 @@ final class WakaAudioEngine: ObservableObject {
     private var lastTickUptime: TimeInterval?
     private var lastCheckpointSaveUptime: TimeInterval = 0
     private var sleepTimerEndDate: Date?
-    private var wasPlayingBeforeInterruption: Bool = false
+    private var interruptionGate = AudioInterruptionGate()
     private var artworkCache: [String: MPMediaItemArtwork] = [:]
     private var notificationTokens: [NSObjectProtocol] = []
     private var remoteCommandsConfigured: Bool = false
@@ -1612,7 +1634,6 @@ final class WakaAudioEngine: ObservableObject {
         lastPodcastContext = nil
         lastAudiobookContext = nil
         playbackRate = 1.0
-        wasPlayingBeforeInterruption = false
         activeAccountID = trimmed
         UserDefaults.standard.set(trimmed, forKey: "waka.activeAccountID")
         recordEvent("F16 • Tài khoản", "Chuyển phiên âm thanh sang tài khoản '\(trimmed)' (tách biệt tiến độ & bản tải).")
@@ -2026,6 +2047,7 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func pauseByUser(reasonNote: String?) {
+        interruptionGate.cancel()
         hardwarePlayer?.pause()
         isPlaying = false
         isPausedByUser = true
@@ -2052,8 +2074,7 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func seek(to targetSeconds: Double) {
-        guard durationSeconds > 0 else { return }
-        let clamped = max(0, min(targetSeconds, durationSeconds))
+        guard let clamped = AudioSeekPolicy.position(targetSeconds, duration: durationSeconds) else { return }
         currentSeconds = clamped
 
         if let player = hardwarePlayer, player.duration > 0.2 {
@@ -2070,6 +2091,7 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func setPlaybackRate(_ newRate: Double) {
+        guard newRate.isFinite else { return }
         let clamped = min(2.0, max(0.75, newRate))
         playbackRate = clamped
         applyEffectiveRateToHardwarePlayer()
@@ -2139,7 +2161,8 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func handleAudioInterruptionBegan() {
-        wasPlayingBeforeInterruption = isPlaying && !isPausedByUser
+        let wasPlayingBeforeInterruption = isPlaying && !isPausedByUser
+        interruptionGate.begin(generation: playbackGeneration, playing: wasPlayingBeforeInterruption)
         if isPlaying {
             hardwarePlayer?.pause()
             isPlaying = false
@@ -2155,19 +2178,13 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func handleAudioInterruptionEnded(shouldResumeFromSystem: Bool) {
-        if wasPlayingBeforeInterruption && !isPausedByUser && shouldResumeFromSystem {
-            configureAudioSession()
-            startHardwarePlayback()
-            guard isPlaying else { return }
-            statusBannerMessage = "Đã tiếp tục phát sau khi kết thúc ngắt âm thanh."
-            recordEvent("F14 • Khôi phục sau ngắt", "Tiếp tục phát vì phiên đang mở trước khi bị ngắt.")
-        } else {
-            isPlaying = false
-            updateNowPlayingCenter()
-            statusBannerMessage = "Giữ nguyên trạng thái tạm dừng của người dùng sau khi hết ngắt âm thanh."
-            recordEvent("F14 • Tuân thủ tạm dừng", "Không tự phát lại vì người dùng đã chủ động dừng trước đó.")
-        }
-        wasPlayingBeforeInterruption = false
+        guard interruptionGate.consume(generation: playbackGeneration,
+                                       userPaused: isPausedByUser,
+                                       allowed: shouldResumeFromSystem) else { return }
+        startHardwarePlayback()
+        guard isPlaying else { return }
+        statusBannerMessage = "Đã tiếp tục phát sau khi kết thúc ngắt âm thanh."
+        recordEvent("F14 • Khôi phục sau ngắt", "Tiếp tục phát vì phiên đang mở trước khi bị ngắt.")
     }
 
     func handleScreenLockSimulationCycle() {
@@ -2276,6 +2293,7 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     private func startHardwarePlayback() {
+        interruptionGate.cancel()
         configureAudioSession()
         applyEffectiveRateToHardwarePlayer()
         lastTickUptime = ProcessInfo.processInfo.systemUptime
@@ -2290,6 +2308,7 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     private func teardownHardwarePlayer() {
+        interruptionGate.cancel()
         playbackGeneration &+= 1
         hardwarePlayer?.stop()
         hardwarePlayer?.delegate = nil
