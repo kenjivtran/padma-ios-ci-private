@@ -1502,6 +1502,10 @@ fileprivate final class MoreHubStore: ObservableObject {
     @Published var bannerFeedback: String?
 
     @Published private(set) var snapshot: MorePersistedSnapshot
+    func savePreference<Value>(_ key: WritableKeyPath<MorePersistedSnapshot, Value>, _ value: Value) {
+        snapshot[keyPath: key] = value
+        persistNow()
+    }
 
     // Transient UI benchmark & simulation flags
     @Published var isRunning20CycleBenchmark: Bool = false
@@ -5798,15 +5802,15 @@ fileprivate struct MoreUnifiedBookReaderSheet: View {
                     .foregroundStyle(WakaTheme.teal)
                 Spacer()
                 Button("A-") {
-                    store.snapshot.readerPreferences.fontSize = max(14, store.snapshot.readerPreferences.fontSize - 2)
-                    store.persistNow()
+                    store.savePreference(\.readerPreferences.fontSize, max(14, store.snapshot.readerPreferences.fontSize - 2))
+
                 }
                 .font(.caption.weight(.bold))
                 Text("\(Int(store.snapshot.readerPreferences.fontSize))pt")
                     .font(.caption)
                 Button("A+") {
-                    store.snapshot.readerPreferences.fontSize = min(28, store.snapshot.readerPreferences.fontSize + 2)
-                    store.persistNow()
+                    store.savePreference(\.readerPreferences.fontSize, min(28, store.snapshot.readerPreferences.fontSize + 2))
+
                 }
                 .font(.caption.weight(.bold))
             }
@@ -5815,8 +5819,8 @@ fileprivate struct MoreUnifiedBookReaderSheet: View {
                 HStack(spacing: 8) {
                     ForEach(ReaderThemeMode.allCases) { mode in
                         Button(mode.title) {
-                            store.snapshot.readerPreferences.theme = mode
-                            store.persistNow()
+                            store.savePreference(\.readerPreferences.theme, mode)
+
                         }
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 10)
@@ -5830,8 +5834,8 @@ fileprivate struct MoreUnifiedBookReaderSheet: View {
 
                     ForEach(ReaderFontFamily.allCases) { fam in
                         Button(fam.title) {
-                            store.snapshot.readerPreferences.fontFamily = fam
-                            store.persistNow()
+                            store.savePreference(\.readerPreferences.fontFamily, fam)
+
                         }
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 9)
@@ -7077,9 +7081,7 @@ fileprivate struct MoreSyncAndAccountsView: View {
 fileprivate struct MoreOfflineAndNotificationsView: View {
     @ObservedObject var store: MoreHubStore
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+    private var offlinePanel: some View {
                 // F15 Offline Lab
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -7155,6 +7157,8 @@ fileprivate struct MoreOfflineAndNotificationsView: View {
                 .padding(14)
                 .background(WakaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+    }
+    private var notificationPanel: some View {
                 // F19 Settings & Notification Permission + Deep Links
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Cài đặt bền vững & Thông báo mẫu điều hướng sâu (F19)")
@@ -7163,8 +7167,8 @@ fileprivate struct MoreOfflineAndNotificationsView: View {
                     Toggle("Tự động tải sách qua Wi-Fi (Lưu bền sau khi đóng mở app)", isOn: Binding(
                         get: { store.snapshot.autoDownloadOnWiFiSetting },
                         set: {
-                            store.snapshot.autoDownloadOnWiFiSetting = $0
-                            store.persistNow()
+                            store.savePreference(\.autoDownloadOnWiFiSetting, $0)
+
                         }
                     ))
                     .font(.caption)
@@ -7173,8 +7177,8 @@ fileprivate struct MoreOfflineAndNotificationsView: View {
                     Picker("Trạng thái quyền thông báo", selection: Binding(
                         get: { store.snapshot.notificationPermission },
                         set: {
-                            store.snapshot.notificationPermission = $0
-                            store.persistNow()
+                            store.savePreference(\.notificationPermission, $0)
+
                         }
                     )) {
                         ForEach(MoreNotificationPermission.allCases) { perm in
@@ -7212,6 +7216,12 @@ fileprivate struct MoreOfflineAndNotificationsView: View {
                 }
                 .padding(14)
                 .background(WakaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                offlinePanel
+                notificationPanel
             }
             .padding(16)
         }
