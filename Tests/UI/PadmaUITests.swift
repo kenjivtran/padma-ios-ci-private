@@ -85,4 +85,39 @@ final class PadmaUITests: XCTestCase {
         verifyPage(2)
         capture("Restarted")
     }
+
+    @MainActor func testSwipeForwardAndBackOnce() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let home = app.buttons["Trang chủ"].firstMatch
+        if home.waitForExistence(timeout: 5), !home.isSelected { home.tap() }
+        let book = app.buttons["padma-book-2307"]
+        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        book.tap()
+        let pdf = app.descendants(matching: .any)["padma-pdf"]
+        XCTAssertTrue(pdf.waitForExistence(timeout: 55))
+        let loaded = NSPredicate(format: "value BEGINSWITH %@", "Trang ")
+        expectation(for: loaded, evaluatedWith: pdf)
+        waitForExpectations(timeout: 10)
+        let value = try XCTUnwrap(pdf.value as? String)
+        let parts = value.split(separator: " ")
+        XCTAssertEqual(parts.count, 4)
+        let start = try XCTUnwrap(Int(parts[1]))
+        let total = try XCTUnwrap(Int(parts[3]))
+        XCTAssertGreaterThan(start, 0)
+        XCTAssertLessThan(start, total)
+        func check(_ page: Int) {
+            let target = NSPredicate(format: "value == %@", "Trang \(page) / \(total)")
+            let ready = XCTNSPredicateExpectation(predicate: target, object: pdf)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed,
+                           "Expected page \(page), got \(String(describing: pdf.value))")
+        }
+        pdf.swipeLeft(velocity: .fast)
+        check(start + 1)
+        pdf.swipeRight(velocity: .fast)
+        check(start)
+        app.buttons["Đóng"].firstMatch.tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 5))
+    }
 }
