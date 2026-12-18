@@ -3051,6 +3051,8 @@ private final class WakaReaderViewModel: ObservableObject {
     }
 
     func deleteHighlight(_ note: HighlightNote) {
+        guard note.accountID == accountProfile.id, note.bookID == book.id,
+              highlights.contains(note) else { return }
         highlights = persistence.deleteHighlight(id: note.id, accountID: accountProfile.id, bookID: book.id)
         reconcileNotes(removing: note.id)
         if activeHighlightDraft?.existingNoteID == note.id {
@@ -4322,9 +4324,7 @@ struct ReaderView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(WakaTheme.teal)
 
-                    Button("Xóa") {
-                        viewModel.deleteHighlight(note)
-                    }
+                    HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(WakaTheme.coral)
                 }
@@ -5163,6 +5163,27 @@ enum HighlightRangePolicy {
     }
 }
 
+private struct HighlightDeleteConfirmationButton: View {
+    let note: HighlightNote
+    let onDelete: (HighlightNote) -> Void
+    @State private var pending: HighlightNote?
+
+    var body: some View {
+        Button("Xóa", role: .destructive) { pending = note }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("reader.delete." + note.id)
+            .alert("Xóa đánh dấu và ghi chú?", isPresented: Binding(
+                get: { pending != nil },
+                set: { if !$0 { pending = nil } }
+            ), presenting: pending) { selected in
+                Button("Xóa", role: .destructive) { onDelete(selected) }
+                Button("Hủy", role: .cancel) {}
+            } message: { selected in
+                Text(String(selected.highlightedText.prefix(100)))
+            }
+    }
+}
+
 private struct ReaderHighlightEditorSheet: View {
     @State private var confirmingDelete = false
     @State private var confirmingDiscard = false
@@ -5391,9 +5412,7 @@ private struct ReaderHighlightsDrawerSheet: View {
 
                                     Spacer()
 
-                                    Button("Xóa", role: .destructive) {
-                                        viewModel.deleteHighlight(note)
-                                    }
+                                    HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
                                     .font(.caption.weight(.semibold))
                                 }
                             }

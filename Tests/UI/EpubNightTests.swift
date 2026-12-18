@@ -30,6 +30,15 @@ final class EpubNightTests: XCTestCase {
         shot("EpubSettings")
         app.buttons["Xong"].firstMatch.tap()
         shot("EpubNight")
+        let delete = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.delete.")).firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 6))
+        let originalID = delete.identifier
+        delete.tap()
+        let alert = app.alerts["Xóa đánh dấu và ghi chú?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Hủy"].tap()
+        XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 5))
+        XCTAssertFalse(alert.exists)
         XCTAssertLessThan(app.buttons["Đóng trình đọc và lưu vị trí"].frame.height, 55)
         XCTAssertFalse(app.buttons["Tô sáng 2 dòng"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).tap()

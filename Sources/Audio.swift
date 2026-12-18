@@ -1937,14 +1937,9 @@ final class WakaAudioEngine: ObservableObject {
         podcastProgressByKey["\(activeAccountID)::\(episode.id)"]
     }
 
-    private func validEpisode(_ episode: PodcastEpisode, in show: PodcastShow) -> Bool {
-        episode.showID == show.id && show.episodes.contains(episode) &&
-        episode.durationSeconds.isFinite && episode.durationSeconds > 0 && episode.episodeNumber > 0
-    }
-
     func playPodcastEpisode(_ episode: PodcastEpisode, in show: PodcastShow, autoPlay: Bool = true) {
         syncAccountFromDefaultsIfChanged()
-        guard validEpisode(episode, in: show) else {
+        guard let episodeIndex = PodcastResume.index(of: episode, showID: show.id, episodes: show.episodes) else {
             statusBannerMessage = "Tập không thuộc chương trình hoặc thời lượng không hợp lệ."
             return
         }
@@ -1970,7 +1965,7 @@ final class WakaAudioEngine: ObservableObject {
         lastPodcastContext = (show, episode)
         isPlayingFromVerifiedOfflineFile = false
 
-        currentChapterIndex = max(0, episode.episodeNumber - 1)
+        currentChapterIndex = episodeIndex
         durationSeconds = episode.durationSeconds
         currentSeconds = savedPos
         playbackRate = PodcastResume.rate(existing?.playbackRate)
@@ -2430,7 +2425,7 @@ final class WakaAudioEngine: ObservableObject {
                 if let idx = show.episodes.firstIndex(where: { $0.id == ep.id }),
                    show.episodes.indices.contains(idx + 1) {
                     let next = show.episodes[idx + 1]
-                    guard validEpisode(next, in: show) else {
+                    guard PodcastResume.index(of: next, showID: show.id, episodes: show.episodes) != nil else {
                         pauseByUser(reasonNote: "Tập tiếp theo không hợp lệ.")
                         return
                     }
@@ -3790,7 +3785,7 @@ struct AudioView: View {
                         .font(.subheadline.weight(isCurrent ? .bold : .medium))
                         .foregroundStyle(isCurrent ? WakaTheme.tealBright : .white)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
                         Text(WakaAudioFormat.clock(chapter.durationSeconds))
@@ -3815,7 +3810,7 @@ struct AudioView: View {
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 Image(systemName: isCurrent ? "speaker.wave.2.fill" : "play.circle")
                     .font(.body)
@@ -4870,12 +4865,12 @@ struct WakaPodcastFMView: View {
                                     .multilineTextAlignment(.leading)
                                     .lineLimit(2)
 
-                                HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(episode.publishedLabel)
                                         .font(.caption2)
                                         .foregroundStyle(Color(white: 0.6))
 
-                                    if savedEp?.isCompleted == true {
+                                    if isCurrentEpisode ? frac >= 1 : savedEp?.isCompleted == true {
                                         Text("• Đã nghe xong")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(WakaTheme.tealBright)
@@ -4985,6 +4980,12 @@ private struct WakaAudioCoverArtworkView: View {
 }
 
 enum PodcastResume {
+    static func index(of episode: PodcastEpisode, showID: String, episodes: [PodcastEpisode]) -> Int? {
+        guard episode.showID == showID, episode.episodeNumber > 0,
+              episode.durationSeconds.isFinite, episode.durationSeconds > 0 else { return nil }
+        return episodes.firstIndex(of: episode)
+    }
+
     static func position(_ saved: Double?, completed: Bool, duration: Double) -> Double {
         guard !completed, let saved, saved.isFinite, saved > 0,
               duration.isFinite, saved < duration - 2 else { return 0 }
