@@ -3482,6 +3482,8 @@ struct ReaderView: View {
     private var compactEpub: Bool { book.format == .epub && horizontalSizeClass != .regular }
 
 
+    private var readerIconSide: CGFloat { book.format == .epub && !compactEpub ? 44 : 34 }
+
     private var topReaderChromeBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: compactEpub ? 6 : 10) {
@@ -3493,7 +3495,7 @@ struct ReaderView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                        if !compactEpub {
+                        if book.format != .epub {
                         Text("Đóng")
                             .font(.subheadline.weight(.semibold))
                         }
@@ -3505,7 +3507,7 @@ struct ReaderView: View {
                 }
                 .accessibilityLabel("Đóng trình đọc và lưu vị trí")
 
-                if !compactEpub {
+                if book.format != .epub {
                 ReaderMiniCoverBadge(spec: book.cover, size: CGSize(width: 28, height: 38))
                     .accessibilityHidden(true)
                 }
@@ -3516,7 +3518,7 @@ struct ReaderView: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
-                    if !compactEpub {
+                    if book.format != .epub {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(viewModel.isConfirmedSaved ? WakaTheme.tealBright : WakaTheme.vipGold)
@@ -3543,7 +3545,7 @@ struct ReaderView: View {
                     HStack(spacing: 4) {
                         Image(systemName: viewModel.entitlement.decision == .fullAccess ? "checkmark.shield.fill" : "lock.shield.fill")
                             .font(.caption)
-                        if !compactEpub {
+                        if book.format != .epub {
                         Text(viewModel.accountProfile.roleState.displayTitle)
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
@@ -3565,7 +3567,7 @@ struct ReaderView: View {
                     Image(systemName: "list.bullet.indent")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
+                        .frame(width: readerIconSide, height: readerIconSide)
                         .background(WakaTheme.playerElevated, in: Circle())
                 }
                 .accessibilityLabel("Mục lục nhiều cấp")
@@ -3577,7 +3579,7 @@ struct ReaderView: View {
                         Image(systemName: "highlighter")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
+                            .frame(width: readerIconSide, height: readerIconSide)
                             .background(WakaTheme.playerElevated, in: Circle())
 
                         if !viewModel.highlights.isEmpty {
@@ -3601,14 +3603,16 @@ struct ReaderView: View {
                         Text("Aa")
                             .font(.system(size: 14, weight: .bold, design: .serif))
                             .foregroundStyle(WakaTheme.tealBright)
-                            .frame(width: 34, height: 34)
+                            .frame(width: readerIconSide, height: readerIconSide)
                             .background(WakaTheme.playerElevated, in: Circle())
                     }
                     .accessibilityLabel("Bảng chỉnh cỡ chữ, phông chữ và màu nền")
                 }
             }
         }
+        .frame(maxWidth: book.format == .epub ? 960 : .infinity)
         .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(WakaTheme.playerDark.opacity(0.97))
         .overlay(alignment: .bottom) {
@@ -3630,6 +3634,7 @@ struct ReaderView: View {
                 comicBottomControls
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(WakaTheme.playerDark.opacity(0.97))
@@ -3660,15 +3665,17 @@ struct ReaderView: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: compactEpub ? 6 : 12) {
                 Button {
                     let prev = viewModel.currentChapterIndex - 1
                     if prev >= 0 {
                         viewModel.openUnitIfEntitled(prev, paragraphIndex: 0)
                     }
                 } label: {
-                    Label("Ch. trước", systemImage: "backward.end.fill")
-                        .labelStyle(.iconOnly)
+                    HStack(spacing: 5) {
+                        Image(systemName: "backward.end.fill")
+                        if !compactEpub { Text("Chương trước") }
+                    }
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -3678,6 +3685,7 @@ struct ReaderView: View {
                 .foregroundStyle(viewModel.currentChapterIndex <= 0 ? Color.gray : Color.white)
                 .accessibilityLabel("Chương trước")
 
+                if !compactEpub { Spacer(minLength: 4) }
                 Button {
                     viewModel.jumpToChapterBoundary(isStart: true)
                 } label: {
@@ -3711,7 +3719,7 @@ struct ReaderView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        if !compactEpub { Text("Ch. tiếp") }
+                        if !compactEpub { Text("Chương sau") }
                         if !viewModel.entitlement.canOpenUnit(viewModel.currentChapterIndex + 1)
                             && viewModel.currentChapterIndex + 1 < viewModel.chapters.count {
                             Image(systemName: "lock.fill")
@@ -3734,6 +3742,7 @@ struct ReaderView: View {
                 .accessibilityLabel("Chương tiếp theo")
             }
         }
+        .frame(maxWidth: 880)
     }
 
     private var pdfBottomControls: some View {
@@ -4043,8 +4052,10 @@ struct ReaderView: View {
     // MARK: - F07, F08, F09, F10 EPUB Reflow Reader Canvas
 
     private func epubReflowCanvas(viewportSize: CGSize) -> some View {
-        let maxReadableWidth: CGFloat = horizontalSizeClass == .regular ? 740 : .infinity
         let horizontalMargin = CGFloat(viewModel.preferences.horizontalMargin)
+        let tablet = horizontalSizeClass == .regular && viewportSize.width >= 640
+        let landscape = viewportSize.width > viewportSize.height
+        let maxReadableWidth: CGFloat = tablet ? (landscape ? 800 : 740) : .infinity
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
@@ -4076,7 +4087,7 @@ struct ReaderView: View {
                     }
                 }
                 .padding(.horizontal, horizontalMargin)
-                .padding(.vertical, 24)
+                .padding(.vertical, tablet ? (landscape ? 32 : 44) : 24)
                 .frame(maxWidth: maxReadableWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
@@ -4173,7 +4184,7 @@ struct ReaderView: View {
                         design: viewModel.preferences.fontFamily.fontDesign
                     ))
                     .foregroundStyle(activeCanvasForeground)
-                    .lineSpacing(CGFloat(viewModel.preferences.lineSpacing))
+                    .lineSpacing(CGFloat(viewModel.preferences.lineSpacing) * (horizontalSizeClass == .regular ? 1.12 : 1))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -4335,7 +4346,7 @@ struct ReaderView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(note.noteText.isEmpty ? "Đánh dấu màu \(note.color.title)" : "Ghi chú cá nhân • v\(note.revision)")
+                    Text(note.noteText.isEmpty ? "Đánh dấu màu \(note.color.title)" : "Ghi chú")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(accent)
 
