@@ -4411,45 +4411,47 @@ struct ReaderView: View {
                 }
             }
 
-            // F22 Local Chapter Comment Draft (Back never posts externally)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Cảm nhận của bạn", systemImage: "square.and.pencil")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(activeCanvasForeground.opacity(0.8))
-                    Spacer()
-                    if viewModel.commentDraftSavedToast {
-                        Text("Đã lưu")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(WakaTheme.teal)
+            if viewModel.showToolbars {
+                // F22 Local Chapter Comment Draft (Back never posts externally)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("Cảm nhận của bạn", systemImage: "square.and.pencil")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(activeCanvasForeground.opacity(0.8))
+                        Spacer()
+                        if viewModel.commentDraftSavedToast {
+                            Text("Đã lưu")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(WakaTheme.teal)
+                        }
+                    }
+
+                    TextField("Viết về chương này…", text: $viewModel.chapterCommentDraft, axis: .vertical)
+                        .accessibilityIdentifier("reader.chapterDraft")
+                        .lineLimit(2...4)
+                        .font(.footnote)
+                        .padding(10)
+                        .background(activeCanvasForeground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(activeCanvasForeground)
+
+                    HStack {
+                        Text("Bản nháp chỉ lưu trên thiết bị này.")
+                            .font(.caption2)
+                            .foregroundStyle(activeCanvasForeground.opacity(0.55))
+                        Spacer()
+                        Button("Lưu nháp") {
+                            viewModel.saveCommentDraftWithFeedback()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(WakaTheme.teal, in: Capsule())
                     }
                 }
-
-                TextField("Viết về chương này…", text: $viewModel.chapterCommentDraft, axis: .vertical)
-                    .accessibilityIdentifier("reader.chapterDraft")
-                    .lineLimit(2...4)
-                    .font(.footnote)
-                    .padding(10)
-                    .background(activeCanvasForeground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(activeCanvasForeground)
-
-                HStack {
-                    Text("Bản nháp chỉ lưu trên thiết bị này.")
-                        .font(.caption2)
-                        .foregroundStyle(activeCanvasForeground.opacity(0.55))
-                    Spacer()
-                    Button("Lưu nháp") {
-                        viewModel.saveCommentDraftWithFeedback()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(WakaTheme.teal, in: Capsule())
-                }
+                .padding(12)
+                .background(activeCanvasForeground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
             }
-            .padding(12)
-            .background(activeCanvasForeground.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
         }
         .padding(.top, 12)
     }

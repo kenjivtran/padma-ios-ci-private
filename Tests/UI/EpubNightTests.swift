@@ -106,6 +106,8 @@ final class EpubNightTests: XCTestCase {
         XCTAssertFalse(app.buttons["Tô sáng 2 dòng"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).tap()
         shot("EpubFocus")
+        XCTAssertFalse(settings.exists)
+        XCTAssertFalse(app.buttons["Lưu nháp"].exists)
         app.swipeUp()
         shot("EpubScroll")
     }
