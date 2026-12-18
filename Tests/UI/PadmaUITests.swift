@@ -27,7 +27,11 @@ final class PadmaUITests: XCTestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 15))
         capture("Home")
         book.tap()
-        XCTAssertTrue(pdf.waitForExistence(timeout: 55))
+        guard pdf.waitForExistence(timeout: 55) else {
+            capture("PadmaOpenFailure")
+            XCTFail("Missing PDF. Retry visible: \(app.buttons["Thử lại"].exists), loading: \(app.progressIndicators.firstMatch.exists)")
+            return
+        }
         sleep(2)
         verifyPage(1)
         capture("First")
