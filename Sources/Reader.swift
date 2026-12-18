@@ -4041,7 +4041,32 @@ struct ReaderView: View {
     private func mainFormatCanvas(viewportSize: CGSize) -> some View {
         switch book.format {
         case .epub, .audiobook:
-            epubReflowCanvas(viewportSize: viewportSize)
+            if book.format == .epub, viewModel.preferences.horizontalPaging == true,
+               let chapter = viewModel.currentChapter, !chapter.paragraphs.isEmpty {
+                EPUBPageCanvas(
+                    count: chapter.paragraphs.count,
+                    width: viewportSize.width > viewportSize.height ? 800 : 740,
+                    margin: CGFloat(viewModel.preferences.horizontalMargin),
+                    anchor: viewModel.currentParagraphIndex,
+                    onSelect: { index in
+                        guard chapter.id == viewModel.currentChapter?.id else { return }
+                        viewModel.currentParagraphIndex = index
+                        viewModel.scheduleDebouncedProgressSave()
+                    },
+                    toggle: { viewModel.showToolbars.toggle() },
+                    block: { index in
+                        VStack(alignment: .leading, spacing: 18) {
+                            if index == 0 { epubChapterHeader(chapter: chapter) }
+                            epubParagraphBlock(paragraph: chapter.paragraphs[index])
+                        }
+                    },
+                    footer: { epubChapterFooterSection(chapter: chapter) }
+                )
+                .id(chapter.id)
+                .foregroundStyle(activeCanvasForeground)
+            } else {
+                epubReflowCanvas(viewportSize: viewportSize)
+            }
         case .pdf:
             pdfFixedLayoutCanvas
         case .comic:
@@ -4999,6 +5024,18 @@ private struct ReaderTypographyControlsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if viewModel.book.format == .epub {
+                    Section {
+                        Picker("Cách đọc", selection: Binding(
+                            get: { viewModel.preferences.horizontalPaging ?? false },
+                            set: { enabled in viewModel.updatePreferences { $0.horizontalPaging = enabled } }
+                        )) {
+                            Text("Cuộn dọc").tag(false)
+                            Text("Lật ngang").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
                 Section("Màu nền") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: themeWidth), spacing: 8)], spacing: 10) {
                         ForEach(ReaderThemeMode.allCases) { theme in
@@ -5730,6 +5767,108 @@ enum PDFResume {
         guard count > 0 else { return nil }
         if requested >= 0 && requested < count && allowed.contains(requested) { return requested }
         return allowed.filter { $0 >= 0 && $0 < count }.min()
+    }
+}
+
+enum EPUBPageBreaks {
+    static func ranges(heights: [CGFloat], capacity: CGFloat, spacing: CGFloat = 18) -> [Range<Int>] {
+        guard capacity.isFinite, capacity > 0, !heights.isEmpty else { return [] }
+        var output: [Range<Int>] = []
+        var first = 0
+        var used: CGFloat = 0
+        for (index, height) in heights.enumerated() {
+            guard height.isFinite, height > 0 else { return [] }
+            if index > first && used + spacing + height > capacity {
+                output.append(first..<index)
+                first = index
+                used = 0
+            }
+            used += (first == index ? 0 : spacing) + height
+        }
+        output.append(first..<heights.count)
+        return output
+    }
+}
+
+private struct EPUBHeightKey: PreferenceKey {
+    static var defaultValue: [Int: CGFloat] { [:] }
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private struct EPUBPageCanvas<Block: View, Footer: View>: View {
+    let count: Int
+    let width: CGFloat
+    let margin: CGFloat
+    let anchor: Int
+    let onSelect: (Int) -> Void
+    let toggle: () -> Void
+    let block: (Int) -> Block
+    let footer: () -> Footer
+    @State private var heights: [Int: CGFloat] = [:]
+
+    var body: some View {
+        GeometryReader { geo in
+            let measured = (0..<count).map { heights[$0] ?? 0 }
+            let pages = EPUBPageBreaks.ranges(heights: measured, capacity: geo.size.height - 76)
+            let selected = pages.firstIndex { $0.contains(anchor) } ?? 0
+            ZStack {
+                VStack(spacing: 0) {
+                    ForEach(0..<count, id: \.self) { i in
+                        block(i)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(GeometryReader { item in
+                                Color.clear.preference(key: EPUBHeightKey.self, value: [i: ceil(item.size.height)])
+                            })
+                    }
+                }
+                .padding(.horizontal, margin)
+                .frame(width: min(geo.size.width, width))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 0)
+                .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                .onPreferenceChange(EPUBHeightKey.self) { heights = $0 }
+
+                if pages.isEmpty {
+                    ProgressView()
+                } else {
+                    VStack(spacing: 0) {
+                        TabView(selection: Binding(get: { selected }, set: { index in
+                            guard pages.indices.contains(index), index != selected else { return }
+                            onSelect(pages[index].lowerBound)
+                        })) {
+                            ForEach(pages.indices, id: \.self) { page in
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 18) {
+                                        ForEach(pages[page], id: \.self) { i in
+                                            block(i).frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        if page == pages.count - 1 { footer() }
+                                    }
+                                    .padding(.horizontal, margin)
+                                    .padding(.vertical, 22)
+                                    .frame(width: min(geo.size.width, width), alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 32), alignment: .top)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(perform: toggle)
+                                }
+                                .accessibilityHidden(page != selected)
+                                .tag(page)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        Text("\(selected + 1) / \(pages.count)")
+                            .font(.caption.monospacedDigit())
+                            .frame(height: 32)
+                            .accessibilityIdentifier("reader.pageNumber")
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
     }
 }
 

@@ -104,6 +104,28 @@ final class EpubNightTests: XCTestCase {
         XCTAssertFalse(cancel.exists)
         XCTAssertLessThan(app.buttons["Đóng trình đọc và lưu vị trí"].frame.height, 55)
         XCTAssertFalse(app.buttons["Tô sáng 2 dòng"].exists)
+        if app.frame.width < 600 {
+            settings.tap()
+            let horizontal = app.segmentedControls.buttons["Lật ngang"].firstMatch
+            XCTAssertTrue(horizontal.waitForExistence(timeout: 5))
+            horizontal.tap()
+            app.buttons["Xong"].firstMatch.tap()
+            let counter = app.staticTexts["reader.pageNumber"]
+            XCTAssertTrue(counter.waitForExistence(timeout: 8))
+            shot("EpubPageOne")
+            let first = counter.label
+            app.swipeLeft()
+            shot("EpubPageTwo")
+            XCTAssertNotEqual(counter.label, first)
+            app.swipeRight()
+            shot("EpubPageReturn")
+            XCTAssertEqual(counter.label, first)
+            settings.tap()
+            app.segmentedControls.buttons["Cuộn dọc"].firstMatch.tap()
+            app.buttons["Xong"].firstMatch.tap()
+            XCTAssertTrue(position.waitForExistence(timeout: 6))
+            sleep(1)
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).tap()
         shot("EpubFocus")
         XCTAssertFalse(settings.exists)

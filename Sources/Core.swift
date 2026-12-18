@@ -633,6 +633,7 @@ struct ReaderPreferences: Codable, Equatable {
     var theme: ReaderThemeMode = .warmSepia
     var fontFamily: ReaderFontFamily = .serif
     var showReadingRuler: Bool = false
+    var horizontalPaging: Bool? = nil
 }
 
 enum HighlightColorOption: String, CaseIterable, Codable, Identifiable {
