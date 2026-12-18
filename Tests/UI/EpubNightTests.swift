@@ -39,6 +39,21 @@ final class EpubNightTests: XCTestCase {
         alert.buttons["Hủy"].tap()
         XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 5))
         XCTAssertFalse(alert.exists)
+        let noteID = String(originalID.dropFirst("reader.delete.".count))
+        app.buttons["reader.notesDrawer"].tap()
+        let edit = app.buttons["reader.drawer.edit." + noteID]
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        shot("EpubDrawer")
+        edit.tap()
+        let cancel = app.buttons["reader.editor.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        let selected = app.buttons["reader.editor.delete." + noteID]
+        if !selected.exists || !selected.isHittable { app.swipeUp() }
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        shot("EpubEdit")
+        cancel.tap()
+        XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 6))
+        XCTAssertFalse(cancel.exists)
         XCTAssertLessThan(app.buttons["Đóng trình đọc và lưu vị trí"].frame.height, 55)
         XCTAssertFalse(app.buttons["Tô sáng 2 dòng"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).tap()

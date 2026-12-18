@@ -3308,6 +3308,7 @@ struct ReaderView: View {
     @State private var showTOCSheet = false
     @State private var showTypographySheet = false
     @State private var showNotesDrawer = false
+    @State private var pendingEditNote: HighlightNote?
     @State private var showSessionEntitlementSheet = false
 
     init(
@@ -3420,8 +3421,19 @@ struct ReaderView: View {
             ReaderTypographyControlsSheet(viewModel: viewModel)
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showNotesDrawer) {
-            ReaderHighlightsDrawerSheet(viewModel: viewModel)
+        .sheet(isPresented: $showNotesDrawer, onDismiss: {
+            guard let pending = pendingEditNote else { return }
+            pendingEditNote = nil
+            guard viewModel.activeHighlightDraft == nil,
+                  let current = viewModel.highlights.first(where: {
+                      $0.id == pending.id && $0.bookID == pending.bookID && $0.accountID == pending.accountID
+                  }) else { return }
+            viewModel.beginEditingExistingHighlight(current)
+        }) {
+            ReaderHighlightsDrawerSheet(viewModel: viewModel) { note in
+                pendingEditNote = note
+                showNotesDrawer = false
+            }
         }
         .sheet(isPresented: $showSessionEntitlementSheet) {
             ReaderEntitlementSessionInspectorSheet(viewModel: viewModel)
@@ -3566,6 +3578,7 @@ struct ReaderView: View {
                         }
                     }
                 }
+                .accessibilityIdentifier("reader.notesDrawer")
                 .accessibilityLabel("Danh sách đánh dấu và ghi chú, hiện có \(viewModel.highlights.count) mục")
 
                 if book.format == .epub || book.format == .audiobook {
@@ -5300,6 +5313,7 @@ private struct ReaderHighlightEditorSheet: View {
                             } label: {
                                 Label("Xóa đánh dấu & ghi chú này", systemImage: "trash.fill")
                             }
+                            .accessibilityIdentifier("reader.editor.delete." + existingID)
                             .confirmationDialog("Xóa đánh dấu và ghi chú?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                                 Button("Xóa", role: .destructive) { viewModel.deleteHighlight(existingNote) }
                                 Button("Hủy", role: .cancel) {}
@@ -5318,6 +5332,7 @@ private struct ReaderHighlightEditorSheet: View {
                                 viewModel.cancelHighlightEditorWithoutSaving()
                             }
                         }
+                        .accessibilityIdentifier("reader.editor.cancel")
                         .confirmationDialog("Bỏ thay đổi chưa lưu?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
                             Button("Bỏ thay đổi", role: .destructive) { viewModel.cancelHighlightEditorWithoutSaving() }
                             Button("Tiếp tục sửa", role: .cancel) {}
@@ -5338,6 +5353,7 @@ private struct ReaderHighlightEditorSheet: View {
 
 private struct ReaderHighlightsDrawerSheet: View {
     @ObservedObject var viewModel: WakaReaderViewModel
+    let onEdit: (HighlightNote) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -5398,10 +5414,8 @@ private struct ReaderHighlightsDrawerSheet: View {
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(WakaTheme.teal)
 
-                                    Button("Sửa") {
-                                        dismiss()
-                                        viewModel.beginEditingExistingHighlight(note)
-                                    }
+                                    Button("Sửa") { onEdit(note) }
+                                    .accessibilityIdentifier("reader.drawer.edit." + note.id)
                                     .font(.caption.weight(.semibold))
 
                                     Button("Mô phỏng xung đột 2 máy (F17)") {
@@ -5413,8 +5427,9 @@ private struct ReaderHighlightsDrawerSheet: View {
                                     Spacer()
 
                                     HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
-                                    .font(.caption.weight(.semibold))
+                                        .font(.caption.weight(.semibold))
                                 }
+                                .buttonStyle(.borderless)
                             }
                             .padding(.vertical, 4)
                         }
