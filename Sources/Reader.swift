@@ -2349,7 +2349,13 @@ private final class WakaReaderViewModel: ObservableObject {
     @Published var lastConfirmedSaveTime: Date = Date()
     @Published var lockedAttemptUnitIndex: Int?
     @Published var blockedGateModalIndex: Int?
-    @Published var chapterCommentDraft: String = ""
+    private var draftFeedbackTask: Task<Void, Never>?
+    @Published var chapterCommentDraft: String = "" {
+        didSet {
+            draftFeedbackTask?.cancel()
+            commentDraftSavedToast = false
+        }
+    }
     @Published var commentDraftSavedToast: Bool = false
     @Published var sessionReloadCount: Int = 1
 
@@ -2774,9 +2780,13 @@ private final class WakaReaderViewModel: ObservableObject {
         switch book.format {
         case .epub, .audiobook:
             if !entitlement.canOpenUnit(currentChapterIndex) {
+                saveCurrentCommentDraftLocally()
                 lockedAttemptUnitIndex = currentChapterIndex
                 currentChapterIndex = entitlement.firstSampleUnitIndex ?? 0
                 currentParagraphIndex = 0
+                chapterCommentDraft = persistence.loadCommentDraft(
+                    accountID: accountProfile.id, bookID: book.id, chapterIndex: currentChapterIndex
+                )
                 if let firstID = currentChapter?.paragraphs.first?.id {
                     scrollCommandTargetID = firstID
                     scrollCommandNonce = UUID()
@@ -3277,9 +3287,10 @@ private final class WakaReaderViewModel: ObservableObject {
 
     func saveCommentDraftWithFeedback() {
         saveCurrentCommentDraftLocally()
+        draftFeedbackTask?.cancel()
         commentDraftSavedToast = true
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
+        draftFeedbackTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 1_800_000_000) } catch { return }
             self?.commentDraftSavedToast = false
         }
     }
@@ -4381,7 +4392,7 @@ struct ReaderView: View {
                         viewModel.openUnitIfEntitled(chapter.index + 1, paragraphIndex: 0)
                     } label: {
                         HStack(spacing: 6) {
-                            Text(nextUnlocked ? "Đọc chương tiếp theo" : "Chương tiếp (Đang khóa quyền)")
+                            Text("Chương sau")
                             Image(systemName: nextUnlocked ? "arrow.right" : "lock.fill")
                         }
                         .font(.subheadline.weight(.semibold))
@@ -4396,18 +4407,19 @@ struct ReaderView: View {
             // F22 Local Chapter Comment Draft (Back never posts externally)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Nháp nhận xét chương (Lưu cục bộ • Không gửi mạng)", systemImage: "square.and.pencil")
+                    Label("Cảm nhận của bạn", systemImage: "square.and.pencil")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(activeCanvasForeground.opacity(0.8))
                     Spacer()
                     if viewModel.commentDraftSavedToast {
-                        Text("Đã lưu nháp cục bộ")
+                        Text("Đã lưu")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(WakaTheme.teal)
                     }
                 }
 
-                TextField("Viết cảm nhận riêng cho chương này (thoát không tự đăng bài)...", text: $viewModel.chapterCommentDraft, axis: .vertical)
+                TextField("Viết về chương này…", text: $viewModel.chapterCommentDraft, axis: .vertical)
+                    .accessibilityIdentifier("reader.chapterDraft")
                     .lineLimit(2...4)
                     .font(.footnote)
                     .padding(10)
@@ -4415,7 +4427,7 @@ struct ReaderView: View {
                     .foregroundStyle(activeCanvasForeground)
 
                 HStack {
-                    Text("Nhấn Đóng/Back chỉ lưu bản nháp trên máy, không gửi lên dịch vụ ngoài.")
+                    Text("Bản nháp chỉ lưu trên thiết bị này.")
                         .font(.caption2)
                         .foregroundStyle(activeCanvasForeground.opacity(0.55))
                     Spacer()
