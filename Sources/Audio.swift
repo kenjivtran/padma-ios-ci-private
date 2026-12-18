@@ -4,6 +4,14 @@ import MediaPlayer
 import Network
 import UIKit
 
+enum AudioCheckpointPolicy {
+    static func accepts(account: String, position: Double, duration: Double, rate: Double) -> Bool {
+        !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        position.isFinite && duration.isFinite && rate.isFinite &&
+        duration > 0 && position >= 0 && position <= duration && rate > 0
+    }
+}
+
 enum AudioSeekPolicy {
     static func position(_ target: Double, duration: Double) -> Double? {
         guard duration.isFinite, duration > 0, target.isFinite else { return nil }
@@ -1929,10 +1937,14 @@ final class WakaAudioEngine: ObservableObject {
         podcastProgressByKey["\(activeAccountID)::\(episode.id)"]
     }
 
+    private func validEpisode(_ episode: PodcastEpisode, in show: PodcastShow) -> Bool {
+        episode.showID == show.id && show.episodes.contains(episode) &&
+        episode.durationSeconds.isFinite && episode.durationSeconds > 0 && episode.episodeNumber > 0
+    }
+
     func playPodcastEpisode(_ episode: PodcastEpisode, in show: PodcastShow, autoPlay: Bool = true) {
         syncAccountFromDefaultsIfChanged()
-        guard episode.showID == show.id, show.episodes.contains(episode),
-              episode.durationSeconds.isFinite, episode.durationSeconds > 0, episode.episodeNumber > 0 else {
+        guard validEpisode(episode, in: show) else {
             statusBannerMessage = "Tập không thuộc chương trình hoặc thời lượng không hợp lệ."
             return
         }
@@ -2360,21 +2372,20 @@ final class WakaAudioEngine: ObservableObject {
         }
         lastTickUptime = nowUptime
 
-        // Periodic sub-second checkpoint persistence so unexpected crash/kill stays <= 1s delta
+        if durationSeconds > 0 && currentSeconds >= durationSeconds {
+            handleTrackReachedNaturalEnd()
+            return
+        }
         if nowUptime - lastCheckpointSaveUptime >= 1.0 {
             lastCheckpointSaveUptime = nowUptime
             saveActiveCheckpointImmediately()
         }
-
-        if durationSeconds > 0 && currentSeconds >= durationSeconds {
-            handleTrackReachedNaturalEnd()
-        }
     }
 
     private func handleTrackReachedNaturalEnd() {
+        guard durationSeconds.isFinite, durationSeconds > 0 else { return }
         currentSeconds = durationSeconds
-        saveActiveCheckpointImmediately()
-
+        // The sleep path saves through pauseByUser.
         if sleepTimerPreset == .endOfChapter {
             sleepTimerPreset = .off
             sleepTimerRemainingSeconds = nil
@@ -2415,22 +2426,15 @@ final class WakaAudioEngine: ObservableObject {
 
         case .podcastEpisode:
             if let ep = activePodcastEpisode, let show = activePodcastShow {
-                let key = "\(activeAccountID)::\(ep.id)"
-                podcastProgressByKey[key] = WakaPodcastEpisodeProgress(
-                    episodeID: ep.id,
-                    showID: show.id,
-                    accountID: activeAccountID,
-                    positionSeconds: ep.durationSeconds,
-                    durationSeconds: ep.durationSeconds,
-                    playbackRate: playbackRate,
-                    isCompleted: true,
-                    updatedAt: Date()
-                )
-                persistStateToDisk()
-
+                // Switching episodes and pausing both save the current position.
                 if let idx = show.episodes.firstIndex(where: { $0.id == ep.id }),
                    show.episodes.indices.contains(idx + 1) {
-                    playPodcastEpisode(show.episodes[idx + 1], in: show, autoPlay: true)
+                    let next = show.episodes[idx + 1]
+                    guard validEpisode(next, in: show) else {
+                        pauseByUser(reasonNote: "Tập tiếp theo không hợp lệ.")
+                        return
+                    }
+                    playPodcastEpisode(next, in: show, autoPlay: true)
                 } else {
                     pauseByUser(reasonNote: "Đã nghe hết tập cuối trong danh sách kênh này.")
                 }
@@ -2749,6 +2753,8 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     func saveActiveCheckpointImmediately() {
+        guard AudioCheckpointPolicy.accepts(account: activeAccountID, position: currentSeconds,
+                                            duration: durationSeconds, rate: playbackRate) else { return }
         switch activeSourceKind {
         case .audiobook:
             guard let book = activeBook else { return }
