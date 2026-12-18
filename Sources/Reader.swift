@@ -5214,7 +5214,7 @@ private struct ReaderHighlightEditorSheet: View {
                 let nextParaExists = chapter?.paragraphs[safe: draft.startParagraphIndex + 1] != nil
 
                 Form {
-                    Section("Phạm vi tô sáng (Qua 2 dòng / Nối 2 đoạn)") {
+                    Section("Phạm vi tô sáng") {
                         Text(excerpt.isEmpty ? "Hãy chọn lại đoạn văn trước khi lưu." : "“\(excerpt)”")
                             .font(.subheadline.italic())
                             .padding(10)
@@ -5368,7 +5368,7 @@ private struct ReaderHighlightsDrawerSheet: View {
                             Text("Chưa có đánh dấu nào cho tài khoản \(viewModel.accountProfile.displayName)")
                                 .font(.subheadline)
                                 .multilineTextAlignment(.center)
-                            Text("Chạm nút “Tô sáng 2 dòng” dưới mỗi đoạn văn để tạo đánh dấu và ghi chú.")
+                            Text("Nhấn giữ một đoạn văn trong sách để tô sáng và ghi chú.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -5377,7 +5377,7 @@ private struct ReaderHighlightsDrawerSheet: View {
                         .padding(.vertical, 24)
                     }
                 } else {
-                    Section("Đánh dấu & Ghi chú (Nhảy đúng đoạn kể cả sau khi đổi phông)") {
+                    Section("Đoạn đã đánh dấu") {
                         ForEach(viewModel.highlights) { note in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
@@ -5418,12 +5418,6 @@ private struct ReaderHighlightsDrawerSheet: View {
                                     .accessibilityIdentifier("reader.drawer.edit." + note.id)
                                     .font(.caption.weight(.semibold))
 
-                                    Button("Mô phỏng xung đột 2 máy (F17)") {
-                                        viewModel.simulateTwoDeviceOfflineConflictAndReplayTwice(note)
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(WakaTheme.indigo)
-
                                     Spacer()
 
                                     HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
@@ -5431,6 +5425,13 @@ private struct ReaderHighlightsDrawerSheet: View {
                                 }
                                 .buttonStyle(.borderless)
                             }
+                            #if DEBUG
+                            .contextMenu {
+                                Button("Mô phỏng xung đột 2 máy (F17)") {
+                                    viewModel.simulateTwoDeviceOfflineConflictAndReplayTwice(note)
+                                }
+                            }
+                            #endif
                             .padding(.vertical, 4)
                         }
                     }
