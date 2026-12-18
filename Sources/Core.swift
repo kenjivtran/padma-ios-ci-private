@@ -2673,6 +2673,11 @@ enum WakaSampleCatalog {
             lastUpdatedAt: referenceDate.addingTimeInterval(-5400),
             isConfirmedSaved: true
         )
+        let sampleParagraphs = books.first { $0.id == "epub-mua-gio-phu-sa" }?
+            .chapters.first { $0.index == 1 }?.paragraphs ?? []
+        let sampleExcerpt = HighlightRangePolicy.excerpt(
+            first: 1, last: 2, start: 0, end: 92, count: sampleParagraphs.count
+        ) { sampleParagraphs[$0].text }
         let sigA = HighlightNote.computeSignature(
             bookID: "epub-mua-gio-phu-sa",
             accountID: "userA",
@@ -2692,7 +2697,7 @@ enum WakaSampleCatalog {
                 endParagraphIndex: 2,
                 startCharOffset: 0,
                 endCharOffset: 92,
-                highlightedText: "Giữa hai trang giấy ngả màu ngà là nhành lá thuộc bài ép khô mà cô từng kẹp lại — Ánh nắng xuyên qua khung cửa lá sách",
+                highlightedText: sampleExcerpt,
                 noteText: "Hình ảnh đối xứng giữa kỷ vật ép khô và nắng chiều rất giàu chất điện ảnh.",
                 color: .teal,
                 createdAt: referenceDate.addingTimeInterval(-3600),

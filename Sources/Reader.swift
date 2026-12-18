@@ -3012,10 +3012,11 @@ private final class WakaReaderViewModel: ObservableObject {
     func extractDraftHighlightedText(_ draft: HighlightEditorDraft) -> String {
         guard draft.chapterIndex >= 0,
               let chapter = chapters.first(where: { $0.index == draft.chapterIndex }) ?? chapters[safe: draft.chapterIndex] else { return "" }
+        let original = highlights.first { $0.id == draft.existingNoteID && $0.bookID == book.id && $0.accountID == accountProfile.id }
         return HighlightRangePolicy.excerpt(
             first: draft.startParagraphIndex, last: draft.endParagraphIndex,
             start: draft.startCharOffset, end: draft.endCharOffset,
-            count: chapter.paragraphs.count
+            count: chapter.paragraphs.count, original: original, chapterIndex: draft.chapterIndex
         ) { chapter.paragraphs[$0].text }
     }
 
@@ -4970,11 +4971,13 @@ private struct ReaderTypographyControlsSheet: View {
     @ObservedObject var viewModel: WakaReaderViewModel
     @Environment(\.dismiss) private var dismiss
 
+    @ScaledMetric(relativeTo: .caption) private var themeWidth: CGFloat = 76
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("Màu nền trình đọc") {
-                    HStack(spacing: 10) {
+                Section("Màu nền") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: themeWidth), spacing: 8)], spacing: 10) {
                         ForEach(ReaderThemeMode.allCases) { theme in
                             let selected = viewModel.preferences.theme == theme
                             Button {
@@ -5002,7 +5005,7 @@ private struct ReaderTypographyControlsSheet: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("Cỡ chữ & Phông chữ (Giữ neo đúng đoạn sau dàn trang)") {
+                Section("Cỡ chữ và phông chữ") {
                     HStack {
                         Button {
                             viewModel.updatePreferences {
@@ -5011,14 +5014,16 @@ private struct ReaderTypographyControlsSheet: View {
                         } label: {
                             Text("A-")
                                 .font(.headline)
-                                .frame(width: 48, height: 36)
+                                .frame(minWidth: 48, minHeight: 44)
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Giảm cỡ chữ")
 
                         Spacer()
                         Text("\(Int(viewModel.preferences.fontSize)) pt")
                             .font(.headline.monospacedDigit())
+                            .accessibilityIdentifier("reader.fontSize")
                         Spacer()
 
                         Button {
@@ -5028,10 +5033,11 @@ private struct ReaderTypographyControlsSheet: View {
                         } label: {
                             Text("A+")
                                 .font(.headline)
-                                .frame(width: 48, height: 36)
+                                .frame(minWidth: 48, minHeight: 44)
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Tăng cỡ chữ")
                     }
 
                     Picker("Phông chữ", selection: Binding(
@@ -5042,10 +5048,10 @@ private struct ReaderTypographyControlsSheet: View {
                             Text(family.title).tag(family)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                 }
 
-                Section("Giãn dòng, Lề trang & Thước đọc") {
+                Section("Bố cục trang") {
                     VStack(alignment: .leading) {
                         Text("Giãn dòng: \(Int(viewModel.preferences.lineSpacing)) pt")
                             .font(.caption)
@@ -5081,15 +5087,8 @@ private struct ReaderTypographyControlsSheet: View {
                     .tint(WakaTheme.teal)
                 }
 
-                if !viewModel.reflowSummaryBadge.isEmpty {
-                    Section("Đo đạc dàn trang thực tế") {
-                        Text(viewModel.reflowSummaryBadge)
-                            .font(.footnote)
-                            .foregroundStyle(WakaTheme.teal)
-                    }
-                }
             }
-            .navigationTitle("Chỉnh trình đọc")
+            .navigationTitle("Tùy chỉnh trang đọc")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -5155,7 +5154,8 @@ private struct ReaderFootnoteDetailSheet: View {
 
 enum HighlightRangePolicy {
     static func excerpt(first: Int, last: Int, start: Int, end: Int,
-                        count: Int, text: (Int) -> String) -> String {
+                        count: Int, original: HighlightNote? = nil, chapterIndex: Int? = nil,
+                        text: (Int) -> String) -> String {
         guard first >= 0, first <= last, last < count, start >= 0, end >= 0 else { return "" }
         var chunks: [String] = []
         for index in first...last {
@@ -5166,6 +5166,13 @@ enum HighlightRangePolicy {
             chunks.append(paragraph.safeSubstring(startOffset: lower, endOffset: upper))
         }
         guard chunks.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return "" }
+        // Keep a saved quotation intact when only its annotation or color changes.
+        if let original, original.chapterIndex == chapterIndex,
+           original.paragraphIndex == first, original.endParagraphIndex == last,
+           original.startCharOffset == start, original.endCharOffset == end,
+           !original.highlightedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return original.highlightedText
+        }
         return chunks.joined(separator: " / ")
     }
 

@@ -27,6 +27,13 @@ final class EpubNightTests: XCTestCase {
         let night = app.buttons["Ban đêm"]
         guard night.waitForExistence(timeout: 8) else { shot("NoNight"); XCTFail("Missing night"); return }
         night.tap()
+        let size = app.staticTexts["reader.fontSize"]
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        let previous = size.label
+        app.buttons["Tăng cỡ chữ"].tap()
+        XCTAssertNotEqual(size.label, previous)
+        app.buttons["Giảm cỡ chữ"].tap()
+        XCTAssertEqual(size.label, previous)
         shot("EpubSettings")
         app.buttons["Xong"].firstMatch.tap()
         shot("EpubNight")
