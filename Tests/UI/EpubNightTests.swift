@@ -23,6 +23,11 @@ final class EpubNightTests: XCTestCase {
         let settings = app.buttons["Bảng chỉnh cỡ chữ, phông chữ và màu nền"]
         guard settings.waitForExistence(timeout: 10) else { shot("NoSettings"); XCTFail("Missing Aa"); return }
         shot("EpubDefault")
+        let position = app.staticTexts["reader.chapterPosition"]
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        let chapter = position.label
+        let paragraph = position.value as? String ?? ""
+        XCTAssertTrue(paragraph.hasPrefix("Đoạn "))
         settings.tap()
         let night = app.buttons["Ban đêm"]
         guard night.waitForExistence(timeout: 8) else { shot("NoNight"); XCTFail("Missing night"); return }
@@ -37,6 +42,18 @@ final class EpubNightTests: XCTestCase {
         shot("EpubSettings")
         app.buttons["Xong"].firstMatch.tap()
         shot("EpubNight")
+        XCTAssertEqual(position.label, chapter)
+        XCTAssertEqual(position.value as? String, paragraph)
+        app.buttons["Đóng trình đọc và lưu vị trí"].tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        resume.tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 10))
+        shot("EpubResumed")
+        XCTAssertEqual(position.label, chapter)
+        XCTAssertEqual(position.value as? String, paragraph)
         let delete = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.delete.")).firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 6))
         let originalID = delete.identifier

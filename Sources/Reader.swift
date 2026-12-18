@@ -2314,8 +2314,11 @@ private final class WakaReaderViewModel: ObservableObject {
     @Published var scrollCommandNonce: UUID = UUID()
     @Published var jumpHistoryStack: [ReadingJumpLocation] = []
     @Published var activeFootnote: FootnoteItem?
-    @Published var reflowSummaryBadge: String = ""
-    @Published var estimatedScreenCount: Int = 1
+    var paragraphProgressLabel: String {
+        let count = currentChapter?.paragraphs.count ?? 0
+        guard count > 0 else { return "" }
+        return "Đoạn \(currentParagraphIndex + 1) / \(count)"
+    }
     @Published var pulsedParagraphIndex: Int?
     @Published var epubPackageStatus: EPUBPackageStatus
 
@@ -2927,21 +2930,18 @@ private final class WakaReaderViewModel: ObservableObject {
         finishRestoreAfter(280_000_000)
     }
 
+    func didRestoreParagraph(nonce: UUID, target: String) {
+        guard scrollCommandNonce == nonce, scrollCommandTargetID == target else { return }
+        isRestoringSession = true
+        scrollCommandTargetID = nil
+        // Defer geometry updates until the actual scroll has settled, even after slow layout.
+        finishRestoreAfter(220_000_000)
+    }
+
     func handleParagraphFramesMeasured(_ records: [ParagraphFrameRecord], viewportHeight: CGFloat) {
         guard !records.isEmpty, viewportHeight.isFinite, viewportHeight > 60 else { return }
 
-        let totalMeasuredHeight = records.reduce(CGFloat(0)) { $0 + ($1.height.isFinite ? max($1.height, 24) : 0) }
-        let screens = max(1, Int(ceil(totalMeasuredHeight / max(viewportHeight * 0.82, 120))))
-        if estimatedScreenCount != screens {
-            estimatedScreenCount = screens
-        }
-
-        let newSummary = "Neo chuẩn: Đoạn #\(currentParagraphIndex + 1)/\(max(currentChapter?.paragraphs.count ?? 1, 1)) • ~\(screens) màn hình sau dàn trang"
-        if reflowSummaryBadge != newSummary {
-            reflowSummaryBadge = newSummary
-        }
-
-        guard !isRestoringSession else { return }
+        guard !isRestoringSession, scrollCommandTargetID == nil else { return }
 
         guard let chapter = currentChapter else { return }
         let visibleCandidates = records.filter { record in
@@ -3632,14 +3632,16 @@ struct ReaderView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(viewModel.currentChapter?.title ?? "Chương \(viewModel.currentChapterIndex + 1)")
+                    .accessibilityIdentifier("reader.chapterPosition")
+                    .accessibilityValue(Text(viewModel.paragraphProgressLabel))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
                 Spacer()
 
-                if !compactEpub && !viewModel.reflowSummaryBadge.isEmpty {
-                    Text(viewModel.reflowSummaryBadge)
+                if !compactEpub && !viewModel.paragraphProgressLabel.isEmpty {
+                    Text(viewModel.paragraphProgressLabel)
                         .font(.caption2)
                         .foregroundStyle(WakaTheme.tealBright)
                         .lineLimit(1)
@@ -4085,7 +4087,7 @@ struct ReaderView: View {
                       viewModel.scrollCommandTargetID == target,
                       viewModel.currentChapter?.paragraphs.contains(where: { $0.id == target }) == true else { return }
                 proxy.scrollTo(target, anchor: .top)
-                viewModel.scrollCommandTargetID = nil
+                viewModel.didRestoreParagraph(nonce: nonce, target: target)
             }
         }
     }
