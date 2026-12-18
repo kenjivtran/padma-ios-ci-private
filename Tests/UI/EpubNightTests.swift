@@ -54,6 +54,30 @@ final class EpubNightTests: XCTestCase {
         shot("EpubResumed")
         XCTAssertEqual(position.label, chapter)
         XCTAssertEqual(position.value as? String, paragraph)
+        if app.frame.width >= 768 {
+            let device = XCUIDevice.shared
+            defer { device.orientation = .portrait }
+            device.orientation = .landscapeLeft
+            shot("EpubLandscape")
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            XCTAssertEqual(position.label, chapter)
+            XCTAssertEqual(position.value as? String, paragraph)
+            device.orientation = .portrait
+            shot("EpubPortrait")
+            XCTAssertGreaterThan(app.frame.height, app.frame.width)
+            XCTAssertEqual(position.value as? String, paragraph)
+        }
+        let footnote = app.buttons["Mở chú thích [2]"]
+        XCTAssertTrue(footnote.waitForExistence(timeout: 6))
+        footnote.tap()
+        let body = app.staticTexts["reader.footnote.body"]
+        XCTAssertTrue(body.waitForExistence(timeout: 6))
+        XCTAssertTrue(body.label.contains("1998"))
+        XCTAssertTrue(app.buttons["reader.footnote.follow"].exists)
+        shot("EpubFootnote")
+        app.buttons["reader.footnote.close"].tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 6))
+        XCTAssertEqual(position.value as? String, paragraph)
         let delete = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.delete.")).firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 6))
         let originalID = delete.identifier

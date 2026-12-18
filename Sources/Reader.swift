@@ -3456,7 +3456,8 @@ struct ReaderView: View {
                 onFollowLink: { viewModel.followFootnoteCrossLink(footnote) },
                 onClose: { viewModel.activeFootnote = nil }
             )
-            .presentationDetents([.fraction(0.42), .medium])
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(item: $viewModel.activeHighlightDraft) { initialDraft in
             ReaderHighlightEditorSheet(viewModel: viewModel, initialDraft: initialDraft)
@@ -4117,11 +4118,6 @@ struct ReaderView: View {
                     .font(.caption)
                     .foregroundStyle(activeCanvasForeground.opacity(0.65))
 
-                if viewModel.epubPackageStatus.utf8DiacriticsVerified {
-                    Text("• UTF-8 Tiếng Việt chuẩn")
-                        .font(.caption2)
-                        .foregroundStyle(activeCanvasForeground.opacity(0.55))
-                }
             }
 
             Text(chapter.title)
@@ -5122,42 +5118,36 @@ private struct ReaderFootnoteDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("Chú thích \(footnote.marker)")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(WakaTheme.teal)
-                    Spacer()
-                }
-
-                Text(footnote.noteText)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let targetCh = footnote.linkedChapterIndex {
-                    Button {
-                        onFollowLink()
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.up.right.square.fill")
-                            Text("Theo liên kết tới Chương \(targetCh + 1), Đoạn \((footnote.linkedParagraphIndex ?? 0) + 1)")
-                                .fontWeight(.semibold)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text(footnote.noteText)
+                        .font(.body)
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("reader.footnote.body")
+                    if let chapter = footnote.linkedChapterIndex {
+                        Button(action: onFollowLink) {
+                            Label("Đến chương \(chapter + 1), đoạn \((footnote.linkedParagraphIndex ?? 0) + 1)",
+                                  systemImage: "arrow.up.right")
+                                .font(.body.weight(.semibold))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(WakaTheme.teal, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("reader.footnote.follow")
                     }
                 }
-
-                Spacer()
+                .frame(maxWidth: 580, alignment: .leading)
+                .padding(20)
+                .frame(maxWidth: .infinity)
             }
-            .padding(20)
-            .navigationTitle("Chi tiết chú thích")
+            .accessibilityIdentifier("reader.footnote.scrollView")
+            .navigationTitle("Chú thích \(footnote.marker)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Đóng", action: onClose)
+                        .accessibilityIdentifier("reader.footnote.close")
                 }
             }
         }
