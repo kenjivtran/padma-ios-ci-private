@@ -3,6 +3,11 @@ import XCTest
 final class PadmaUITests: XCTestCase {
     @MainActor func testReadAndReopen() {
         continueAfterFailure = false
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+        }
         let app = XCUIApplication()
         app.launch()
         // A previous test may have persisted another tab.
@@ -64,7 +69,10 @@ final class PadmaUITests: XCTestCase {
             let selected = NSPredicate(format: "value == %@", "Đang hoạt động")
             let ready = XCTNSPredicateExpectation(predicate: selected, object: target)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
-            app.tabBars.buttons["Trang chủ"].firstMatch.tap()
+            let tabHome = app.tabBars.buttons["Trang chủ"].firstMatch
+            let homeBtn = tabHome.waitForExistence(timeout: 3) ? tabHome : app.buttons["Trang chủ"].firstMatch
+            XCTAssertTrue(homeBtn.waitForExistence(timeout: 8))
+            homeBtn.tap()
             XCTAssertTrue(book.waitForExistence(timeout: 8))
             sleep(1)
             capture(photo + "Home")
@@ -92,6 +100,11 @@ final class PadmaUITests: XCTestCase {
 
     @MainActor func testSwipeForwardAndBackOnce() throws {
         continueAfterFailure = false
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+        }
         let app = XCUIApplication()
         app.launch()
         let home = app.buttons["Trang chủ"].firstMatch

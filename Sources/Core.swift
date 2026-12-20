@@ -5191,6 +5191,7 @@ struct RootShellView: View {
                     .zIndex(10)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: appState.isSplashVisible)
         .onAppear {
             appState.completeLaunchSplashIfNeeded()
         }
@@ -6617,10 +6618,12 @@ struct BookDetailView: View {
     let bookID: String
     let entrySource: DetailEntrySource
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSynopsisExpanded = false
     @State private var selectedChapterIndex: Int = 0
     @State private var activePanelTab: DetailPanelTab = .chapters
     @State private var showChapterPickerSheet = false
+    @State private var pendingReaderOpenTask: Task<Void, Never>? = nil
     @State private var commentRating: Int = 5
 
     var body: some View {
@@ -6629,6 +6632,8 @@ struct BookDetailView: View {
                 detailContent(for: book)
             } else {
                 ContentUnavailableView("Không tìm thấy sách", systemImage: "exclamationmark.triangle")
+                    .navigationTitle("Chi tiết sách")
+                    .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
@@ -6658,6 +6663,8 @@ struct BookDetailView: View {
                 // Hero Cover + Metadata
                 HStack(alignment: .top, spacing: 16) {
                     BookCoverView(book: book, width: 124, height: 178)
+                        .shadow(color: .black.opacity(0.16), radius: 8, x: 0, y: 4)
+                        .accessibilityLabel("Bìa sách \(book.title)")
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
@@ -6668,6 +6675,15 @@ struct BookDetailView: View {
                         Text(book.title)
                             .font(.title3.bold())
                             .foregroundStyle(WakaTheme.primaryText)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if !book.subtitle.isEmpty {
+                            Text(book.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(WakaTheme.secondaryText)
+                                .lineLimit(2)
+                        }
 
                         Text(book.author)
                             .font(.subheadline.weight(.semibold))
@@ -6712,9 +6728,15 @@ struct BookDetailView: View {
 
                     HStack(spacing: 10) {
                         Button {
-                            let firstUnlocked = access.unlockedChapterIndices.sorted().first ?? 0
-                            let chosen = access.canOpenChapter(selectedChapterIndex) ? selectedChapterIndex : firstUnlocked
-                            appState.openReader(for: book, chapterIndex: chosen)
+                            pendingReaderOpenTask?.cancel()
+                            pendingReaderOpenTask = nil
+                            if let chosen = access.canOpenChapter(selectedChapterIndex)
+                                ? selectedChapterIndex
+                                : access.unlockedChapterIndices.min() {
+                                appState.openReader(for: book, chapterIndex: chosen)
+                            } else {
+                                handleSecondaryEntitlementAction(for: book, decision: access.decision)
+                            }
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: book.format == .audiobook ? "headphones" : "book.fill")
@@ -6751,7 +6773,9 @@ struct BookDetailView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(WakaTheme.teal)
                             Spacer()
-                            Button("Đọc tiếp đúng chỗ") {
+                            Button(book.format == .audiobook ? "Nghe tiếp đúng chỗ" : "Đọc tiếp đúng chỗ") {
+                                pendingReaderOpenTask?.cancel()
+                                pendingReaderOpenTask = nil
                                 appState.openReader(for: book)
                             }
                             .font(.caption.bold())
@@ -6817,18 +6841,21 @@ struct BookDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(WakaTheme.secondaryText)
                         .lineLimit(isSynopsisExpanded ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isSynopsisExpanded.toggle()
+                    if !book.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isSynopsisExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(isSynopsisExpanded ? "Thu gọn mô tả" : "Bung toàn bộ mô tả")
+                                Image(systemName: isSynopsisExpanded ? "chevron.up" : "chevron.down")
+                            }
+                            .font(.caption.bold())
+                            .foregroundStyle(WakaTheme.teal)
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(isSynopsisExpanded ? "Thu gọn mô tả" : "Bung toàn bộ mô tả")
-                            Image(systemName: isSynopsisExpanded ? "chevron.up" : "chevron.down")
-                        }
-                        .font(.caption.bold())
-                        .foregroundStyle(WakaTheme.teal)
                     }
                 }
                 .padding(14)
@@ -6865,7 +6892,13 @@ struct BookDetailView: View {
             selectedChapterIndex = appState.detailUnit(for: book)
             appState.recordScreenVisit("BookDetail:\(book.title)[\(entrySource.rawValue)]")
         }
+        .onDisappear {
+            pendingReaderOpenTask?.cancel()
+            pendingReaderOpenTask = nil
+        }
         .onChange(of: appState.activeAccountID) { _, _ in
+            pendingReaderOpenTask?.cancel()
+            pendingReaderOpenTask = nil
             showChapterPickerSheet = false
             selectedChapterIndex = appState.detailUnit(for: book)
         }
@@ -6878,12 +6911,16 @@ struct BookDetailView: View {
                     selectedChapterIndex = idx
                     showChapterPickerSheet = false
                     let owner = appState.activeAccountID
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        guard owner == appState.activeAccountID else { return }
+                    pendingReaderOpenTask?.cancel()
+                    pendingReaderOpenTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        guard !Task.isCancelled, owner == appState.activeAccountID else { return }
                         appState.openReader(for: book, chapterIndex: idx)
                     }
                 }
             )
+            .presentationDetents(horizontalSizeClass == .regular ? [.large] : [.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
@@ -6892,7 +6929,22 @@ struct BookDetailView: View {
             appState.selectedTab = .account
             return
         }
-        if book.accessTier == .retailOnly || book.retailPriceVND > 0 {
+        if book.accessTier == .retailOnly {
+            let key = "detail-buy-\(appState.activeAccountID)-\(book.id)"
+            _ = appState.processSimulatedRetailPurchase(
+                book: book,
+                outcome: .succeed,
+                idempotencyKey: key
+            )
+        } else if (decision == .membershipExpired || book.accessTier == .vipIncluded),
+                  let firstPlan = appState.membershipPlans.first {
+            let key = "detail-vip-\(appState.activeAccountID)-\(firstPlan.id)-\(Int(Date().timeIntervalSince1970 / 60))"
+            _ = appState.processSimulatedVIPPurchase(
+                plan: firstPlan,
+                outcome: .succeed,
+                idempotencyKey: key
+            )
+        } else if book.retailPriceVND > 0 {
             let key = "detail-buy-\(appState.activeAccountID)-\(book.id)"
             _ = appState.processSimulatedRetailPurchase(
                 book: book,
@@ -7171,9 +7223,9 @@ private struct DetailChapterSlidingSheet: View {
 // MARK: - Library Screen: Saved Shelf, Offline Downloads & Preserved Notes (F06, F09, F15)
 
 enum LibrarySectionFilter: String, CaseIterable, Identifiable {
-    case readingShelf = "Tủ sách & Đang đọc"
+    case readingShelf = "Đang đọc"
     case downloads = "Ngoại tuyến"
-    case notes = "Ghi chú & Đánh dấu"
+    case notes = "Ghi chú"
 
     var id: String { rawValue }
 }
@@ -7463,30 +7515,35 @@ private struct LibraryShelfBookRow: View {
                 ProgressView(value: prog?.completionFraction ?? 0)
                     .tint(WakaTheme.teal)
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text("\(pct)%")
                         .font(.caption2.bold())
                         .foregroundStyle(WakaTheme.secondaryText)
+                        .lineLimit(1)
 
                     if rec.isUsableOffline {
                         Label("Ngoại tuyến", systemImage: "checkmark.icloud.fill")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(WakaTheme.teal)
+                            .lineLimit(1)
                     }
 
                     if noteCount > 0 {
                         Label("\(noteCount) ghi chú", systemImage: "highlighter")
                             .font(.caption2)
                             .foregroundStyle(WakaTheme.vipGold)
+                            .lineLimit(1)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Button {
                         appState.openReader(for: book)
                     } label: {
                         Text(prog != nil ? "Tiếp tục" : (book.format == .audiobook ? "Nghe" : "Đọc"))
                             .font(.caption.bold())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)

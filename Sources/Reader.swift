@@ -2474,7 +2474,7 @@ private final class WakaReaderViewModel: ObservableObject {
         switch book.format {
         case .epub:
             totalCount = max(chapters.count, 1)
-            var freeSet = Set(chapters.filter { $0.isSampleFree }.map { $0.index })
+            var freeSet = Set(chapters.enumerated().filter { $0.element.isSampleFree }.map { $0.offset })
             for idx in 0..<min(max(book.previewChapterCount, 1), totalCount) {
                 freeSet.insert(idx)
             }
@@ -2485,13 +2485,13 @@ private final class WakaReaderViewModel: ObservableObject {
             sampleIndices = Set(0..<previewPages)
         case .comic:
             totalCount = max(comicChapters.count, 1)
-            var freeSet = Set(comicChapters.filter { $0.isSampleFree }.map { $0.index })
+            var freeSet = Set(comicChapters.enumerated().filter { $0.element.isSampleFree }.map { $0.offset })
             for idx in 0..<min(max(book.previewChapterCount, 1), totalCount) {
                 freeSet.insert(idx)
             }
             sampleIndices = freeSet
         case .audiobook:
-            let count = max(book.audioChapters.count, 1)
+            let count = max(book.audioChapters.count, chapters.count, 1)
             totalCount = count
             sampleIndices = Set(0..<min(max(book.previewChapterCount, 1), count))
         }
@@ -3458,7 +3458,9 @@ struct ReaderView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden(book.format == .epub && !viewModel.showToolbars)
+        .statusBarHidden((book.format == .epub || book.format == .audiobook) && !viewModel.showToolbars)
+        .environment(\.colorScheme, readerColorScheme)
+        .preferredColorScheme(readerColorScheme)
         .onAppear {
             viewModel.onNotesChanged = { [weak library = self.library] account, bookID, deleted in
                 guard let library, library.activeAccountID == account else { return nil }
@@ -3482,10 +3484,15 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $showTOCSheet) {
             ReaderTOCDrawerSheet(viewModel: viewModel)
+                .environment(\.colorScheme, readerColorScheme)
+                .preferredColorScheme(readerColorScheme)
         }
         .sheet(isPresented: $showTypographySheet) {
             ReaderTypographyControlsSheet(viewModel: viewModel)
-                .presentationDetents([.medium, .large])
+                .presentationDetents(readerModalDetents)
+                .presentationDragIndicator(.visible)
+                .environment(\.colorScheme, readerColorScheme)
+                .preferredColorScheme(readerColorScheme)
         }
         .sheet(isPresented: $showNotesDrawer, onDismiss: {
             guard let pending = pendingEditNote else { return }
@@ -3500,9 +3507,13 @@ struct ReaderView: View {
                 pendingEditNote = note
                 showNotesDrawer = false
             }
+            .environment(\.colorScheme, readerColorScheme)
+            .preferredColorScheme(readerColorScheme)
         }
         .sheet(isPresented: $showSessionEntitlementSheet) {
             ReaderEntitlementSessionInspectorSheet(viewModel: viewModel)
+                .environment(\.colorScheme, readerColorScheme)
+                .preferredColorScheme(readerColorScheme)
         }
         .sheet(item: $viewModel.activeFootnote) { footnote in
             ReaderFootnoteDetailSheet(
@@ -3510,29 +3521,55 @@ struct ReaderView: View {
                 onFollowLink: { viewModel.followFootnoteCrossLink(footnote) },
                 onClose: { viewModel.activeFootnote = nil }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents(readerModalDetents)
             .presentationDragIndicator(.visible)
+            .environment(\.colorScheme, readerColorScheme)
+            .preferredColorScheme(readerColorScheme)
         }
         .sheet(item: $viewModel.activeHighlightDraft) { initialDraft in
             ReaderHighlightEditorSheet(viewModel: viewModel, initialDraft: initialDraft)
-                .presentationDetents([.medium, .large])
+                .presentationDetents(readerModalDetents)
+                .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(true)
+                .environment(\.colorScheme, readerColorScheme)
+                .preferredColorScheme(readerColorScheme)
         }
         .sheet(
-            isPresented: Binding(
-                get: { viewModel.blockedGateModalIndex != nil },
-                set: { if !$0 { viewModel.blockedGateModalIndex = nil } }
+            item: Binding(
+                get: { viewModel.blockedGateModalIndex.map(ReaderGateItem.init(id:)) },
+                set: { viewModel.blockedGateModalIndex = $0?.id }
             )
-        ) {
+        ) { gate in
             ReaderEntitlementGateModal(
                 viewModel: viewModel,
-                lockedIndex: viewModel.blockedGateModalIndex ?? 0
+                lockedIndex: gate.id
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents(readerModalDetents)
+            .environment(\.colorScheme, readerColorScheme)
+            .preferredColorScheme(readerColorScheme)
         }
     }
 
     // MARK: - Top & Bottom Waka Reader Chrome Bars (#181818 Dark + Teal Accents)
+    private struct ReaderGateItem: Identifiable { let id: Int }
+
+    private var readerColorScheme: ColorScheme {
+        switch book.format {
+        case .pdf, .comic:
+            return .dark
+        case .epub, .audiobook:
+            return viewModel.preferences.theme == .night ? .dark : .light
+        }
+    }
+
+    private var readerModalDetents: Set<PresentationDetent> {
+        horizontalSizeClass == .regular ? [.large] : [.medium, .large]
+    }
+
+    private static func containsTibetanScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x0F00...0x0FFF).contains($0.value) }
+    }
+
     private var compactEpub: Bool { book.format == .epub && horizontalSizeClass != .regular }
 
 
@@ -3557,7 +3594,10 @@ struct ReaderView: View {
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(WakaTheme.playerDark.opacity(0.97))
+        .background(
+            WakaTheme.playerDark.opacity(0.97),
+            ignoresSafeAreaEdges: readerColorScheme == .dark ? .all : .horizontal
+        )
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(WakaTheme.playerBorder)
@@ -4450,14 +4490,17 @@ struct ReaderView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             } else {
+                let hasTibetan = Self.containsTibetanScript(paragraph.text)
+                let baseSpacing = CGFloat(viewModel.preferences.lineSpacing) * (horizontalSizeClass == .regular ? 1.12 : 1)
+                let effectiveSpacing = hasTibetan ? max(baseSpacing, ceil(viewModel.preferences.fontSize * 0.52)) : baseSpacing
                 Text(attributedParagraphText(paragraph: paragraph, matchingHighlights: matchingHighlights))
                     .font(.system(
                         size: viewModel.preferences.fontSize,
                         weight: .regular,
-                        design: viewModel.preferences.fontFamily.fontDesign
+                        design: hasTibetan ? .default : viewModel.preferences.fontFamily.fontDesign
                     ))
                     .foregroundStyle(activeCanvasForeground)
-                    .lineSpacing(CGFloat(viewModel.preferences.lineSpacing) * (horizontalSizeClass == .regular ? 1.12 : 1))
+                    .lineSpacing(effectiveSpacing)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -4790,6 +4833,7 @@ struct ReaderView: View {
                     viewModel.lockedAttemptUnitIndex = lockedPage
                 }
             )
+            .accessibilityIdentifier("reader.pdf.canvas")
             .onTapGesture(count: 1) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     viewModel.showToolbars.toggle()
@@ -4833,6 +4877,7 @@ struct ReaderView: View {
                                 )
                             }
                             .accessibilityLabel("Chuyển tới trang PDF \(page.pageNumber): \(page.title)")
+                            .accessibilityIdentifier("reader.pdf.pageChip.\(page.pageNumber)")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -4901,6 +4946,7 @@ struct ReaderView: View {
                 }
             }
             .coordinateSpace(name: "ComicScrollSpace")
+            .accessibilityIdentifier("reader.comic.scrollView")
             .onPreferenceChange(ComicFramePreferenceKey.self) { records in
                 viewModel.handleComicFramesMeasured(records)
             }
@@ -5003,6 +5049,7 @@ struct ReaderView: View {
                                 .background(WakaTheme.teal, in: Capsule())
                         }
                         .accessibilityLabel("Thử tải lại khung tranh số \(panel.panelIndex + 1)")
+                        .accessibilityIdentifier("reader.comic.retry.\(panel.panelIndex + 1)")
                     }
                     .padding(20)
                 }
@@ -5436,6 +5483,8 @@ private struct ReaderTypographyControlsSheet: View {
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .disabled(viewModel.preferences.fontSize <= 14)
+                        .opacity(viewModel.preferences.fontSize <= 14 ? 0.45 : 1)
                         .accessibilityLabel("Giảm cỡ chữ")
 
                         Spacer(minLength: 8)
@@ -5461,6 +5510,8 @@ private struct ReaderTypographyControlsSheet: View {
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .disabled(viewModel.preferences.fontSize >= 32)
+                        .opacity(viewModel.preferences.fontSize >= 32 ? 0.45 : 1)
                         .accessibilityLabel("Tăng cỡ chữ")
                     }
 
@@ -5738,8 +5789,13 @@ private struct ReaderHighlightEditorSheet: View {
                             Button(role: .destructive) {
                                 confirmingDelete = true
                             } label: {
-                                Label("Xóa đánh dấu & ghi chú này", systemImage: "trash.fill")
+                                HStack(spacing: 8) {
+                                    Image(systemName: "trash.fill")
+                                    Text("Xóa đánh dấu & ghi chú này")
+                                }
+                                .foregroundStyle(.red)
                             }
+                            .tint(.red)
                             .accessibilityIdentifier("reader.editor.delete." + existingID)
                             .confirmationDialog("Xóa đánh dấu và ghi chú?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                                 Button("Xóa", role: .destructive) { viewModel.deleteHighlight(existingNote) }

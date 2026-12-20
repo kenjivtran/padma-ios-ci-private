@@ -3,6 +3,11 @@ import XCTest
 final class EpubNightTests: XCTestCase {
     @MainActor func testNightReading() {
         continueAfterFailure = false
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+        }
         let app = XCUIApplication()
         app.launch()
         // A previous test may have persisted another tab.

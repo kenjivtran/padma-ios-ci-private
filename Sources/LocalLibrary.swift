@@ -23,6 +23,41 @@ private struct PresentedReaderBook: Identifiable, Equatable, Sendable {
     var id: String { "\(accountID)\n\(book.id)" }
 }
 
+private final class DiskSameOriginRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+    static let session = URLSession(
+        configuration: .ephemeral,
+        delegate: DiskSameOriginRedirectGuard(),
+        delegateQueue: nil
+    )
+
+    private static func normalizedPort(_ url: URL) -> Int? {
+        if let port = url.port { return port }
+        switch url.scheme?.lowercased() {
+        case "http": return 80
+        case "https": return 443
+        default: return nil
+        }
+    }
+
+    static func isSameOrigin(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b,
+              let sa = a.scheme?.lowercased(), sa == b.scheme?.lowercased(),
+              let ha = a.host?.lowercased(), ha == b.host?.lowercased(),
+              normalizedPort(a) == normalizedPort(b) else { return false }
+        return true
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(Self.isSameOrigin(task.originalRequest?.url, request.url) ? request : nil)
+    }
+}
+
 private enum DiskAPI {
     static func normalizedAddress(_ address: String) -> String {
         address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,7 +91,7 @@ private enum DiskAPI {
         let u = try url(address, path: path, query: query)
         var request = URLRequest(url: u)
         request.timeoutInterval = path == "/books" ? 15 : 120
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await DiskSameOriginRedirectGuard.session.data(for: request)
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let raw = (try? JSONDecoder().decode(DiskError.self, from: data))?
@@ -175,12 +210,11 @@ struct LocalLibraryView: View {
         .navigationTitle("Kho sách trên máy")
         .searchable(text: $query, prompt: "Tên sách hoặc tác giả")
         .task(id: query) {
-            if !hasAttemptedInitialLoad || loadedQuery != query {
+            let interrupted = items.isEmpty && message == nil && !loading
+            if !hasAttemptedInitialLoad || loadedQuery != query || interrupted {
                 hasAttemptedInitialLoad = true
-                catalogTask?.cancel()
-                let t = Task { await refresh() }
-                catalogTask = t
-                await t.value
+                beginCatalogRefresh()
+                await catalogTask?.value
             }
         }
         .onAppear {
@@ -202,11 +236,17 @@ struct LocalLibraryView: View {
         }
     }
 
+    @MainActor private func beginCatalogRefresh() {
+        catalogTask?.cancel()
+        generation = UUID()
+        loading = true
+        catalogTask = Task { await refresh() }
+    }
+
     @MainActor private func startRefresh() {
         hasAttemptedInitialLoad = true
         loadedAddress = DiskAPI.normalizedAddress(address)
-        catalogTask?.cancel()
-        catalogTask = Task { await refresh() }
+        beginCatalogRefresh()
     }
 
     @MainActor private func scheduleOfflineReload() {
@@ -236,7 +276,9 @@ struct LocalLibraryView: View {
         generation = token
         loading = true
         message = nil
-        loadedAddress = DiskAPI.normalizedAddress(address)
+        if loadedAddress.isEmpty {
+            loadedAddress = DiskAPI.normalizedAddress(address)
+        }
         loadedQuery = query
         items = []
         total = 0

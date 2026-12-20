@@ -2,10 +2,13 @@ import XCTest
 
 final class PadmaTabletTests: XCTestCase {
     @MainActor func testTabletLayout() throws {
+        continueAfterFailure = false
         let device = XCUIDevice.shared
         let app = XCUIApplication()
         device.orientation = .portrait
-        defer { device.orientation = .portrait }
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+        }
         app.launch()
         // A previous test may have persisted another tab.
         let homeTab = app.buttons["Trang chủ"].firstMatch

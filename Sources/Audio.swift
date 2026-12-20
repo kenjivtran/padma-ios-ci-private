@@ -905,6 +905,8 @@ final class WakaOfflineAudioManager: ObservableObject {
         guard var record = statesByKey[key] else { return false }
 
         let versionToVerify = record.installedVerifiedVersion ?? record.activeTargetVersion
+        let hasPendingStagedUpdate = record.installedVerifiedVersion != nil
+            && record.activeTargetVersion != versionToVerify
         let dir = versionDirectory(accountID: acc, bookID: book.id, version: versionToVerify, isStaging: false)
         let expectedChapters = buildExpectedManifest(for: book, contentVersion: versionToVerify)
 
@@ -925,13 +927,24 @@ final class WakaOfflineAudioManager: ObservableObject {
             } else {
                 let partialURL = dir.appendingPathComponent("\(entry.fileName).part")
                 let partialCount = (try? FileManager.default.attributesOfItem(atPath: partialURL.path)[.size] as? Int64) ?? 0
-                let rawCount = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
-                entry.downloadedBytes = max(partialCount, min(rawCount, entry.expectedBytes))
+                entry.downloadedBytes = min(partialCount, entry.expectedBytes)
                 entry.isVerifiedOnDisk = false
                 verifiedBytes += entry.downloadedBytes
                 allValid = false
             }
             refreshedEntries.append(entry)
+        }
+
+        if hasPendingStagedUpdate {
+            if !allValid {
+                record.installedVerifiedVersion = nil
+                record.preservedPreviousVersionBanner = nil
+                appendLog(category: "F15 • Toàn vẹn", detail: "\(book.title): bản đã cài v\(versionToVerify) bị thiếu/hỏng — thu hồi.")
+            }
+            record.updatedAt = Date()
+            statesByKey[key] = record
+            persistIndexToDisk()
+            return allValid
         }
 
         let totalExpected = max(Int64(1), refreshedEntries.reduce(Int64(0)) { $0 + $1.expectedBytes })
@@ -950,6 +963,7 @@ final class WakaOfflineAudioManager: ObservableObject {
         } else {
             if record.installedVerifiedVersion == versionToVerify {
                 record.installedVerifiedVersion = nil
+                record.preservedPreviousVersionBanner = nil
             }
             if record.status == .completedVerified {
                 record.status = .incompleteCorrupted
@@ -966,13 +980,12 @@ final class WakaOfflineAudioManager: ObservableObject {
     func simulateMissingChapterFile(for book: Book, accountID: String? = nil) {
         let acc = accountID ?? currentAccountID
         let key = stateKey(bookID: book.id, accountID: acc)
-        guard let record = statesByKey[key] else { return }
+        guard let record = statesByKey[key], let victim = record.chapters.last else { return }
         let targetVer = record.installedVerifiedVersion ?? record.activeTargetVersion
         let dir = versionDirectory(accountID: acc, bookID: book.id, version: targetVer, isStaging: false)
-        let victimIndex = max(0, record.chapters.count - 1)
-        let victimURL = dir.appendingPathComponent("chapter_\(victimIndex).wav")
+        let victimURL = dir.appendingPathComponent(victim.fileName)
         try? FileManager.default.removeItem(at: victimURL)
-        appendLog(category: "F15 • Kiểm thử lỗi", detail: "Đã xóa thử chapter_\(victimIndex).wav để kiểm tra phát hiện thiếu tệp.")
+        appendLog(category: "F15 • Kiểm thử lỗi", detail: "Đã xóa thử \(victim.fileName) để kiểm tra phát hiện thiếu tệp.")
         _ = verifyPackageOnDisk(for: book, accountID: acc)
     }
 
@@ -4115,6 +4128,17 @@ struct WakaMiniPlayerBar: View {
         self.onExpandFullPlayer = onExpandFullPlayer
     }
 
+    private var clampedProgressFraction: CGFloat {
+        let raw = Double(engine.progressFraction)
+        guard raw.isFinite else { return 0 }
+        return CGFloat(min(max(raw, 0), 1))
+    }
+
+    private var miniSecondaryTimeline: String {
+        let clock = WakaAudioFormat.clock(engine.currentSeconds)
+        return engine.displaySecondarySubtitle.isEmpty ? clock : "\(engine.displaySecondarySubtitle) • \(clock)"
+    }
+
     var body: some View {
         if engine.hasActiveSession {
             VStack(spacing: 0) {
@@ -4124,7 +4148,7 @@ struct WakaMiniPlayerBar: View {
                             .fill(WakaTheme.playerBorder)
                         Rectangle()
                             .fill(WakaTheme.tealBright)
-                            .frame(width: max(0, geo.size.width * engine.progressFraction))
+                            .frame(width: max(0, geo.size.width * clampedProgressFraction))
                     }
                 }
                 .frame(height: 3)
@@ -4150,22 +4174,27 @@ struct WakaMiniPlayerBar: View {
                                     Text(engine.activeSourceKind == .podcastEpisode ? "PODCAST/FM" : "SÁCH NÓI")
                                         .font(.system(size: 9, weight: .heavy))
                                         .foregroundStyle(WakaTheme.tealBright)
-                                    if let rem = engine.sleepTimerRemainingSeconds, engine.sleepTimerPreset != .off {
-                                        Text("• Hẹn giờ \(WakaAudioFormat.clock(rem))")
-                                            .font(.system(size: 9, weight: .semibold))
-                                            .foregroundStyle(WakaTheme.vipGold)
+                                    if engine.sleepTimerPreset != .off {
+                                        Text(
+                                            engine.sleepTimerRemainingSeconds.map {
+                                                "• Hẹn giờ \(WakaAudioFormat.clock($0))"
+                                            } ?? "• Hẹn giờ"
+                                        )
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(WakaTheme.vipGold)
                                     }
                                 }
                                 Text(engine.displayPrimaryTitle)
                                     .font(.footnote.weight(.bold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
-                                Text("\(engine.displaySecondarySubtitle) • \(WakaAudioFormat.clock(engine.currentSeconds))")
+                                Text(miniSecondaryTimeline)
                                     .font(.caption2)
                                     .foregroundStyle(Color(white: 0.72))
                                     .lineLimit(1)
                             }
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
@@ -4212,9 +4241,15 @@ struct WakaMiniPlayerBar: View {
             )
             .shadow(color: .black.opacity(0.45), radius: 12, x: 0, y: 5)
             .accessibilityIdentifier("audio.miniPlayerBar")
+            .onChange(of: engine.hasActiveSession) { _, active in
+                if !active {
+                    showBuiltInExpandedSheet = false
+                }
+            }
             .sheet(isPresented: $showBuiltInExpandedSheet) {
-                if let book = engine.activeBook {
+                if engine.activeSourceKind != .podcastEpisode, let book = engine.activeBook {
                     AudioView(book: book)
+                        .preferredColorScheme(.dark)
                 } else {
                     NavigationStack {
                         WakaPodcastFMView()

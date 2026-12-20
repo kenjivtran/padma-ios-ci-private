@@ -12,7 +12,7 @@ final class LibraryFlowTests: XCTestCase {
         let picker = app.segmentedControls.firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 8))
         let storage = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Dung lượng trống mô phỏng")).firstMatch
-        for (index, label) in ["Ngoại tuyến", "Ghi chú & Đánh dấu", "Tủ sách & Đang đọc"].enumerated() {
+        for (index, label) in ["Ngoại tuyến", "Ghi chú", "Đang đọc"].enumerated() {
             let segment = picker.buttons[label]
             XCTAssertTrue(segment.waitForExistence(timeout: 5))
             segment.tap()

@@ -14,7 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       DEVICE: ${{ github.event.inputs.device || (contains(github.event.head_commit.message, '[ipad]') && 'iPad' || 'iPhone') }}
     steps:

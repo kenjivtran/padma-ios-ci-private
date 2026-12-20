@@ -2644,6 +2644,7 @@ struct AccountView: View {
                 .frame(maxWidth: 1120)
                 .frame(maxWidth: .infinity)
             }
+            .clipped()
 
             if controller.audioPreview.isActive {
                 AcctDarkMiniPlayerBar(
