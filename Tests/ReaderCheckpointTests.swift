@@ -23,7 +23,7 @@ final class ReaderCheckpointTests: XCTestCase {
             audioPlaybackRate: 1.0,
             selectedVoiceID: nil,
             completionFraction: 0.0,
-            lastUpdatedAt: Date(),
+            lastUpdatedAt: Date(timeIntervalSince1970: 1_700_000_000),
             isConfirmedSaved: true
         )
     }
@@ -44,5 +44,23 @@ final class ReaderCheckpointTests: XCTestCase {
         XCTAssertEqual(merged.audioPositionSeconds, 44)
         XCTAssertEqual(merged.paragraphIndex, 8)
         XCTAssertNil(old.forLibrary(account: "a", prior: next))
+    }
+    func testRejectStaleCheckpointEvenWithHigherProgressOrSubsecondLag() throws {
+        var base = sample()
+        base.audioPositionSeconds = 44
+        var halfSecondNewer = base
+        halfSecondNewer.paragraphIndex = 5
+        halfSecondNewer.audioPositionSeconds = 30
+        halfSecondNewer.lastUpdatedAt = base.lastUpdatedAt.addingTimeInterval(0.5)
+        let latest = try XCTUnwrap(halfSecondNewer.forLibrary(account: "a", prior: base))
+        XCTAssertEqual(latest.paragraphIndex, 5)
+        XCTAssertEqual(latest.audioPositionSeconds, base.audioPositionSeconds)
+        XCTAssertEqual(latest.lastUpdatedAt, halfSecondNewer.lastUpdatedAt)
+
+        var staleHigherProgress = latest
+        staleHigherProgress.paragraphIndex = 99
+        staleHigherProgress.audioPositionSeconds = 300
+        staleHigherProgress.lastUpdatedAt = latest.lastUpdatedAt.addingTimeInterval(-0.25)
+        XCTAssertNil(staleHigherProgress.forLibrary(account: "a", prior: latest))
     }
 }

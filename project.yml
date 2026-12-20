@@ -11,6 +11,8 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   WakaLocal:
     type: application
@@ -25,10 +27,22 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Waka Local
+        NSLocalNetworkUsageDescription: Đọc kho sách thử nghiệm từ máy tính của bạn.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
   WakaLocalTests:
     type: bundle.unit-test
     platform: iOS
@@ -55,5 +69,7 @@ schemes:
     build:
       targets:
         WakaLocal: all
+        WakaLocalTests: [test]
+        WakaUITests: [test]
     test:
       targets: [WakaLocalTests, WakaUITests]

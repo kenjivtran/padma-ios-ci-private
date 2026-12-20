@@ -1427,33 +1427,50 @@ private struct EPUBPackageStatus: Equatable {
     let utf8DiacriticsVerified: Bool
 }
 
-private final class EPUBXHTMLParagraphParser: NSObject, XMLParserDelegate {
-    private var activeElement: String = ""
+final class EPUBXHTMLParagraphParser: NSObject, XMLParserDelegate {
+    private let blocks: Set<String> = ["p", "h1", "h2", "h3", "figcaption"]
+    private var blockDepth = 0
+    private var ignoredDepth = 0
+
+    private func tag(_ name: String) -> String {
+        String(name.split(separator: ":").last ?? "").lowercased()
+    }
     private var textBuffer: String = ""
     private(set) var extractedParagraphs: [String] = []
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-        activeElement = elementName.lowercased()
-        if ["p", "h1", "h2", "h3", "figcaption"].contains(activeElement) {
-            textBuffer = ""
+        let name = tag(elementName)
+        if ignoredDepth > 0 || name == "script" || name == "style" {
+            ignoredDepth += 1
+        } else if blocks.contains(name) {
+            if blockDepth == 0 { textBuffer = "" }
+            blockDepth += 1
+        } else if name == "br", blockDepth > 0 {
+            textBuffer.append("\n")
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if ["p", "h1", "h2", "h3", "figcaption"].contains(activeElement) {
-            textBuffer.append(string)
-        }
+        if blockDepth > 0 && ignoredDepth == 0 { textBuffer.append(string) }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        self.parser(parser, foundCharacters: String(decoding: CDATABlock, as: UTF8.self))
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        let lower = elementName.lowercased()
-        if ["p", "h1", "h2", "h3", "figcaption"].contains(lower) {
+        if ignoredDepth > 0 {
+            ignoredDepth -= 1
+            return
+        }
+        guard blocks.contains(tag(elementName)), blockDepth > 0 else { return }
+        blockDepth -= 1
+        if blockDepth == 0 {
             let trimmed = textBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 extractedParagraphs.append(trimmed)
             }
             textBuffer = ""
-            activeElement = ""
         }
     }
 }
@@ -2899,9 +2916,11 @@ private final class WakaReaderViewModel: ObservableObject {
     }
 
     func popReturnJumpLocation() {
-        guard let previous = jumpHistoryStack.popLast() else { return }
+        guard let previous = jumpHistoryStack.last else { return }
         openUnitIfEntitled(previous.chapterIndex, paragraphIndex: previous.paragraphIndex, recordReturnLabel: nil)
-        pulseParagraph(previous.paragraphIndex)
+        guard blockedGateModalIndex == nil else { return }
+        _ = jumpHistoryStack.popLast()
+        pulseParagraph(currentParagraphIndex)
     }
 
     func pulseParagraph(_ index: Int) {
@@ -3226,13 +3245,20 @@ private final class WakaReaderViewModel: ObservableObject {
         )
     }
 
+    private var saveDebounceGeneration: UInt64 = 0
+
     func scheduleDebouncedProgressSave() {
-        isConfirmedSaved = false
+        saveDebounceGeneration &+= 1
         saveDebounceTask?.cancel()
+        saveDebounceTask = nil
+        guard lockedAttemptUnitIndex == nil else { return }
+        isConfirmedSaved = false
+        let expectedContext = (saveDebounceGeneration, accountProfile.id, book.id, sessionReloadCount)
         saveDebounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 320_000_000)
-            guard !Task.isCancelled else { return }
-            self?.flushConfirmedProgressImmediately()
+            guard !Task.isCancelled, let self, !self.isConfirmedSaved,
+                  (self.saveDebounceGeneration, self.accountProfile.id, self.book.id, self.sessionReloadCount) == expectedContext else { return }
+            self.flushConfirmedProgressImmediately()
         }
     }
 
@@ -3247,7 +3273,9 @@ private final class WakaReaderViewModel: ObservableObject {
     var onCheckpoint: ((ReadingProgress) -> Void)?
 
     func flushConfirmedProgressImmediately() {
+        saveDebounceGeneration &+= 1
         saveDebounceTask?.cancel()
+        saveDebounceTask = nil
         guard lockedAttemptUnitIndex == nil else { return }
         let snap = buildCurrentProgressSnapshot()
         persistence.saveConfirmedProgress(snap, bookTitle: book.title)
@@ -3485,128 +3513,17 @@ struct ReaderView: View {
     private var readerIconSide: CGFloat { book.format == .epub && !compactEpub ? 44 : 34 }
 
     private var topReaderChromeBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: compactEpub ? 6 : 10) {
-                Button {
-                    viewModel.flushConfirmedProgressImmediately()
-                    viewModel.saveCurrentCommentDraftLocally()
-                    dismiss()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                        if book.format != .epub {
-                        Text("Đóng")
-                            .font(.subheadline.weight(.semibold))
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(WakaTheme.playerElevated, in: Capsule())
+        Group {
+            if book.format == .epub {
+                ViewThatFits(in: .horizontal) {
+                    topChromeSingleRow
+                    topChromeReflowedStack
                 }
-                .accessibilityLabel("Đóng trình đọc và lưu vị trí")
-
-                if book.format != .epub {
-                ReaderMiniCoverBadge(spec: book.cover, size: CGSize(width: 28, height: 38))
-                    .accessibilityHidden(true)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    if book.format != .epub {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(viewModel.isConfirmedSaved ? WakaTheme.tealBright : WakaTheme.vipGold)
-                            .frame(width: 6, height: 6)
-                        Text(viewModel.isConfirmedSaved ? "Đã lưu xác nhận" : "Đang lưu vị trí...")
-                            .font(.caption2)
-                            .foregroundStyle(Color(hex: "#B8B8B8"))
-                        Text("•")
-                            .font(.caption2)
-                            .foregroundStyle(Color(hex: "#666666"))
-                        Text(book.format.shortLabel)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(WakaTheme.tealBright)
-                    }
-                    }
-                }
-                .layoutPriority(1)
-
-                Spacer(minLength: 4)
-
-                Button {
-                    showSessionEntitlementSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: viewModel.entitlement.decision == .fullAccess ? "checkmark.shield.fill" : "lock.shield.fill")
-                            .font(.caption)
-                        if book.format != .epub {
-                        Text(viewModel.accountProfile.roleState.displayTitle)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                        }
-                    }
-                    .foregroundStyle(viewModel.entitlement.decision == .fullAccess ? WakaTheme.tealBright : WakaTheme.vipGold)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(WakaTheme.playerElevated, in: Capsule())
-                    .overlay(
-                        Capsule().stroke(WakaTheme.playerBorder, lineWidth: 1)
-                    )
-                }
-                .accessibilityLabel("Quyền đọc hiện tại: \(viewModel.accountProfile.roleState.displayTitle). Chạm để đổi trạng thái hoặc tài khoản thử.")
-
-                Button {
-                    showTOCSheet = true
-                } label: {
-                    Image(systemName: "list.bullet.indent")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: readerIconSide, height: readerIconSide)
-                        .background(WakaTheme.playerElevated, in: Circle())
-                }
-                .accessibilityLabel("Mục lục nhiều cấp")
-
-                Button {
-                    showNotesDrawer = true
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "highlighter")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: readerIconSide, height: readerIconSide)
-                            .background(WakaTheme.playerElevated, in: Circle())
-
-                        if !viewModel.highlights.isEmpty {
-                            Text("\(viewModel.highlights.count)")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(WakaTheme.tealBright, in: Capsule())
-                                .offset(x: 4, y: -4)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("reader.notesDrawer")
-                .accessibilityLabel("Danh sách đánh dấu và ghi chú, hiện có \(viewModel.highlights.count) mục")
-
-                if book.format == .epub || book.format == .audiobook {
-                    Button {
-                        showTypographySheet = true
-                    } label: {
-                        Text("Aa")
-                            .font(.system(size: 14, weight: .bold, design: .serif))
-                            .foregroundStyle(WakaTheme.tealBright)
-                            .frame(width: readerIconSide, height: readerIconSide)
-                            .background(WakaTheme.playerElevated, in: Circle())
-                    }
-                    .accessibilityLabel("Bảng chỉnh cỡ chữ, phông chữ và màu nền")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    topChromeSingleRow
+                    topChromeTwoRowCompact
+                    topChromeReflowedStack
                 }
             }
         }
@@ -3619,6 +3536,236 @@ struct ReaderView: View {
             Rectangle()
                 .fill(WakaTheme.playerBorder)
                 .frame(height: 1)
+        }
+    }
+
+    private var topChromeSingleRow: some View {
+        HStack(spacing: compactEpub ? 6 : 10) {
+            topChromeCloseButton(fixedHorizontal: true)
+            topChromeCoverBadge
+            topChromeTitleBlock(lineLimit: 1, minTitleWidth: 120, idealTitleWidth: 160)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            topChromeEntitlementButton(fixedHorizontal: true)
+            topChromeTrailingButtons
+        }
+    }
+
+    private var topChromeTwoRowCompact: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                topChromeCloseButton(fixedHorizontal: true)
+                topChromeCoverBadge
+                topChromeTitleBlock(lineLimit: 2, minTitleWidth: 120, idealTitleWidth: 150)
+                    .layoutPriority(1)
+            }
+            HStack(spacing: 6) {
+                topChromeEntitlementButton(fixedHorizontal: true)
+                Spacer(minLength: 6)
+                topChromeTrailingButtons
+            }
+        }
+    }
+
+    private var topChromeReflowedStack: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                topChromeCloseButton(fixedHorizontal: false)
+                Spacer(minLength: 4)
+                if book.format == .epub {
+                    topChromeEntitlementButton(fixedHorizontal: true)
+                }
+                topChromeTrailingButtons
+            }
+            HStack(spacing: 8) {
+                topChromeCoverBadge
+                topChromeTitleBlock(lineLimit: 2)
+            }
+            if book.format != .epub {
+                topChromeEntitlementButton(fixedHorizontal: false)
+            }
+        }
+    }
+
+    private func topChromeCloseButton(fixedHorizontal: Bool) -> some View {
+        Button {
+            viewModel.flushConfirmedProgressImmediately()
+            viewModel.saveCurrentCommentDraftLocally()
+            dismiss()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .semibold))
+                if book.format != .epub {
+                    Text("Đóng")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(WakaTheme.playerElevated, in: Capsule())
+        }
+        .fixedSize(horizontal: fixedHorizontal, vertical: false)
+        .accessibilityLabel("Đóng trình đọc và lưu vị trí")
+    }
+
+    @ViewBuilder
+    private var topChromeCoverBadge: some View {
+        if book.format != .epub {
+            ReaderMiniCoverBadge(spec: book.cover, size: CGSize(width: 28, height: 38))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func topChromeTitleBlock(
+        lineLimit: Int,
+        minTitleWidth: CGFloat? = nil,
+        idealTitleWidth: CGFloat? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(book.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(lineLimit)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(
+                    minWidth: minTitleWidth,
+                    idealWidth: idealTitleWidth,
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+
+            if book.format != .epub {
+                topChromeStatusSubtitle
+            }
+        }
+    }
+
+    private var topChromeStatusDot: some View {
+        Circle()
+            .fill(viewModel.isConfirmedSaved ? WakaTheme.tealBright : WakaTheme.vipGold)
+            .frame(width: 6, height: 6)
+    }
+
+    private var topChromeStatusSubtitle: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                topChromeStatusDot
+                Text(viewModel.isConfirmedSaved ? "Đã lưu xác nhận" : "Đang lưu vị trí...")
+                    .font(.caption2)
+                    .foregroundStyle(Color(hex: "#B8B8B8"))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text("•")
+                    .font(.caption2)
+                    .foregroundStyle(Color(hex: "#666666"))
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(book.format.shortLabel)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WakaTheme.tealBright)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    topChromeStatusDot
+                    Text(viewModel.isConfirmedSaved ? "Đã lưu xác nhận" : "Đang lưu vị trí...")
+                        .font(.caption2)
+                        .foregroundStyle(Color(hex: "#B8B8B8"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                Text(book.format.shortLabel)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WakaTheme.tealBright)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+    }
+
+    private func topChromeEntitlementButton(fixedHorizontal: Bool) -> some View {
+        Button {
+            showSessionEntitlementSheet = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: viewModel.entitlement.decision == .fullAccess ? "checkmark.shield.fill" : "lock.shield.fill")
+                    .font(.caption)
+                if book.format != .epub {
+                    Text(viewModel.accountProfile.roleState.displayTitle)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+            .foregroundStyle(viewModel.entitlement.decision == .fullAccess ? WakaTheme.tealBright : WakaTheme.vipGold)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(WakaTheme.playerElevated, in: Capsule())
+            .overlay(
+                Capsule().stroke(WakaTheme.playerBorder, lineWidth: 1)
+            )
+        }
+        .fixedSize(horizontal: fixedHorizontal, vertical: false)
+        .accessibilityLabel("Quyền đọc hiện tại: \(viewModel.accountProfile.roleState.displayTitle). Chạm để đổi trạng thái hoặc tài khoản thử.")
+    }
+
+    @ViewBuilder
+    private var topChromeTrailingButtons: some View {
+        Button {
+            showTOCSheet = true
+        } label: {
+            Image(systemName: "list.bullet.indent")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: readerIconSide, height: readerIconSide)
+                .background(WakaTheme.playerElevated, in: Circle())
+        }
+        .accessibilityLabel("Mục lục nhiều cấp")
+
+        Button {
+            showNotesDrawer = true
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "highlighter")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: readerIconSide, height: readerIconSide)
+                    .background(WakaTheme.playerElevated, in: Circle())
+
+                if !viewModel.highlights.isEmpty {
+                    Text("\(viewModel.highlights.count)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.black)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(WakaTheme.tealBright, in: Capsule())
+                        .offset(x: 4, y: -4)
+                }
+            }
+        }
+        .accessibilityIdentifier("reader.notesDrawer")
+        .accessibilityLabel("Danh sách đánh dấu và ghi chú, hiện có \(viewModel.highlights.count) mục")
+
+        if book.format == .epub || book.format == .audiobook {
+            Button {
+                showTypographySheet = true
+            } label: {
+                Text("Aa")
+                    .font(.system(size: 14, weight: .bold, design: .serif))
+                    .foregroundStyle(WakaTheme.tealBright)
+                    .lineLimit(1)
+                    .frame(width: readerIconSide, height: readerIconSide)
+                    .background(WakaTheme.playerElevated, in: Circle())
+            }
+            .accessibilityLabel("Bảng chỉnh cỡ chữ, phông chữ và màu nền")
         }
     }
 
@@ -3655,7 +3802,7 @@ struct ReaderView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 if !compactEpub && !viewModel.paragraphProgressLabel.isEmpty {
                     Text(viewModel.paragraphProgressLabel)
@@ -3665,84 +3812,149 @@ struct ReaderView: View {
                 }
             }
 
-            HStack(spacing: compactEpub ? 6 : 12) {
-                Button {
-                    let prev = viewModel.currentChapterIndex - 1
-                    if prev >= 0 {
-                        viewModel.openUnitIfEntitled(prev, paragraphIndex: 0)
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "backward.end.fill")
-                        if !compactEpub { Text("Chương trước") }
-                    }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(WakaTheme.playerElevated, in: Capsule())
+            ViewThatFits(in: .horizontal) {
+                if !compactEpub {
+                    epubSingleRowControls(compact: false)
                 }
-                .disabled(viewModel.currentChapterIndex <= 0)
-                .foregroundStyle(viewModel.currentChapterIndex <= 0 ? Color.gray : Color.white)
-                .accessibilityLabel("Chương trước")
-
-                if !compactEpub { Spacer(minLength: 4) }
-                Button {
-                    viewModel.jumpToChapterBoundary(isStart: true)
-                } label: {
-                    Text("Đầu chương")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(WakaTheme.playerElevated, in: Capsule())
-                }
-                .accessibilityLabel("Chuyển về đầu chương hiện tại")
-
-                Button {
-                    viewModel.jumpToChapterBoundary(isStart: false)
-                } label: {
-                    Text("Cuối chương")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(WakaTheme.playerElevated, in: Capsule())
-                }
-                .accessibilityLabel("Chuyển tới cuối chương hiện tại")
-
-                Spacer(minLength: 4)
-
-                Button {
-                    let next = viewModel.currentChapterIndex + 1
-                    if next < viewModel.chapters.count {
-                        viewModel.openUnitIfEntitled(next, paragraphIndex: 0)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        if !compactEpub { Text("Chương sau") }
-                        if !viewModel.entitlement.canOpenUnit(viewModel.currentChapterIndex + 1)
-                            && viewModel.currentChapterIndex + 1 < viewModel.chapters.count {
-                            Image(systemName: "lock.fill")
-                        } else {
-                            Image(systemName: "forward.end.fill")
-                        }
-                    }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .background(
-                        viewModel.currentChapterIndex + 1 < viewModel.chapters.count
-                            ? WakaTheme.teal
-                            : WakaTheme.playerElevated,
-                        in: Capsule()
-                    )
-                }
-                .disabled(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count)
-                .foregroundStyle(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count ? Color.gray : Color.white)
-                .accessibilityLabel("Chương tiếp theo")
+                epubSingleRowControls(compact: true)
+                epubStackedControls
             }
         }
         .frame(maxWidth: 880)
+    }
+
+    private func epubSingleRowControls(compact: Bool) -> some View {
+        HStack(spacing: 0) {
+            epubPrevChapterButton(compact: compact)
+            Spacer(minLength: compact ? 4 : 16)
+            HStack(spacing: compact ? 6 : 12) {
+                epubBoundaryButton(
+                    title: "Đầu chương",
+                    accessibilityTitle: "Chuyển về đầu chương hiện tại",
+                    isStart: true,
+                    compact: compact
+                )
+                epubBoundaryButton(
+                    title: "Cuối chương",
+                    accessibilityTitle: "Chuyển tới cuối chương hiện tại",
+                    isStart: false,
+                    compact: compact
+                )
+            }
+            Spacer(minLength: compact ? 4 : 16)
+            epubNextChapterButton(compact: compact)
+        }
+    }
+
+    private var epubStackedControls: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                epubBoundaryButton(
+                    title: "Đầu chương",
+                    accessibilityTitle: "Chuyển về đầu chương hiện tại",
+                    isStart: true,
+                    compact: true,
+                    expand: true
+                )
+                epubBoundaryButton(
+                    title: "Cuối chương",
+                    accessibilityTitle: "Chuyển tới cuối chương hiện tại",
+                    isStart: false,
+                    compact: true,
+                    expand: true
+                )
+            }
+            HStack(spacing: 6) {
+                epubPrevChapterButton(compact: true, expand: true)
+                epubNextChapterButton(compact: true, expand: true)
+            }
+        }
+    }
+
+    private func epubPrevChapterButton(compact: Bool, expand: Bool = false) -> some View {
+        Button {
+            let prev = viewModel.currentChapterIndex - 1
+            if prev >= 0 {
+                viewModel.openUnitIfEntitled(prev, paragraphIndex: 0)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "backward.end.fill")
+                if !compact {
+                    Text("Chương trước")
+                        .lineLimit(1)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(minWidth: 44, maxWidth: expand ? CGFloat.infinity : nil, minHeight: 44)
+            .background(WakaTheme.playerElevated, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .disabled(viewModel.currentChapterIndex <= 0)
+        .foregroundStyle(viewModel.currentChapterIndex <= 0 ? Color.gray : Color.white)
+        .accessibilityLabel("Chương trước")
+    }
+
+    private func epubBoundaryButton(
+        title: LocalizedStringKey,
+        accessibilityTitle: LocalizedStringKey,
+        isStart: Bool,
+        compact: Bool,
+        expand: Bool = false
+    ) -> some View {
+        Button {
+            viewModel.jumpToChapterBoundary(isStart: isStart)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(expand ? 0.75 : 1.0)
+                .padding(.horizontal, compact ? 8 : 10)
+                .padding(.vertical, 7)
+                .frame(minWidth: 44, maxWidth: expand ? CGFloat.infinity : nil, minHeight: 44)
+                .background(WakaTheme.playerElevated, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(accessibilityTitle)
+    }
+
+    private func epubNextChapterButton(compact: Bool, expand: Bool = false) -> some View {
+        Button {
+            let next = viewModel.currentChapterIndex + 1
+            if next < viewModel.chapters.count {
+                viewModel.openUnitIfEntitled(next, paragraphIndex: 0)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if !compact {
+                    Text("Chương sau")
+                        .lineLimit(1)
+                }
+                if !viewModel.entitlement.canOpenUnit(viewModel.currentChapterIndex + 1)
+                    && viewModel.currentChapterIndex + 1 < viewModel.chapters.count {
+                    Image(systemName: "lock.fill")
+                } else {
+                    Image(systemName: "forward.end.fill")
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, compact ? 10 : 11)
+            .padding(.vertical, 7)
+            .frame(minWidth: 44, maxWidth: expand ? CGFloat.infinity : nil, minHeight: 44)
+            .background(
+                viewModel.currentChapterIndex + 1 < viewModel.chapters.count
+                    ? WakaTheme.teal
+                    : WakaTheme.playerElevated,
+                in: Capsule()
+            )
+            .contentShape(Rectangle())
+        }
+        .disabled(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count)
+        .foregroundStyle(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count ? Color.gray : Color.white)
+        .accessibilityLabel("Chương tiếp theo")
     }
 
     private var pdfBottomControls: some View {
@@ -4163,6 +4375,9 @@ struct ReaderView: View {
                     design: viewModel.preferences.fontFamily.fontDesign
                 ))
                 .foregroundStyle(activeCanvasForeground)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
             if let subtitle = chapter.subtitle, !subtitle.isEmpty {
@@ -4173,6 +4388,9 @@ struct ReaderView: View {
                         design: viewModel.preferences.fontFamily.fontDesign
                     ))
                     .foregroundStyle(activeCanvasForeground.opacity(0.72))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -4190,7 +4408,9 @@ struct ReaderView: View {
         let isPulsed = viewModel.pulsedParagraphIndex == paragraph.index
 
         return VStack(alignment: .leading, spacing: 10) {
-            if let headingLevel = paragraph.headingLevel {
+            if paragraph.text.isEmpty && paragraph.illustrationURL != nil {
+                EmptyView()
+            } else if let headingLevel = paragraph.headingLevel {
                 let addSize: Double = headingLevel == 1 ? 4.0 : (headingLevel == 2 ? 2.0 : 0.5)
                 Text(attributedParagraphText(paragraph: paragraph, matchingHighlights: matchingHighlights))
                     .font(.system(
@@ -4200,6 +4420,8 @@ struct ReaderView: View {
                     ))
                     .foregroundStyle(activeCanvasForeground)
                     .lineSpacing(CGFloat(viewModel.preferences.lineSpacing * 0.7))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             } else {
                 Text(attributedParagraphText(paragraph: paragraph, matchingHighlights: matchingHighlights))
@@ -4210,10 +4432,13 @@ struct ReaderView: View {
                     ))
                     .foregroundStyle(activeCanvasForeground)
                     .lineSpacing(CGFloat(viewModel.preferences.lineSpacing) * (horizontalSizeClass == .regular ? 1.12 : 1))
+                    .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let illTitle = paragraph.illustrationTitle {
+            if paragraph.illustrationURL != nil {
+                LocalEPUBImageView(paragraph: paragraph)
+            } else if let illTitle = paragraph.illustrationTitle {
                 epubInlineIllustrationCard(
                     title: illTitle,
                     symbol: paragraph.illustrationSymbol ?? "photo.artframe",
@@ -4232,6 +4457,8 @@ struct ReaderView: View {
                                 .font(.caption2)
                             Text("Chú thích \(footnote.marker)")
                                 .font(.caption.weight(.semibold))
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(WakaTheme.teal)
                         .padding(.horizontal, 9)
@@ -4341,13 +4568,16 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 168)
 
-            HStack(spacing: 8) {
+            EPUBInlineIllustrationCaptionLayout {
                 Image(systemName: "photo.fill")
                     .font(.caption)
                     .foregroundStyle(WakaTheme.teal)
                 Text(title)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(activeCanvasForeground.opacity(0.85))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -4362,38 +4592,61 @@ struct ReaderView: View {
         .accessibilityLabel("Ảnh minh họa EPUB: \(title)")
     }
 
+    private struct EPUBInlineIllustrationCaptionLayout<Content: View>: View {
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        let content: Content
+        init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+        var body: some View {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            layout { content }
+        }
+    }
+
     private func inlineSavedNoteCard(note: HighlightNote) -> some View {
         let accent = Color(hex: note.color.hex)
-        return HStack(alignment: .top, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(note.noteText.isEmpty ? "Đánh dấu màu \(note.color.title)" : "Ghi chú")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(accent)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer()
+
+                Button("Sửa") {
+                    viewModel.beginEditingExistingHighlight(note)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(WakaTheme.teal)
+                .lineLimit(1)
+
+                HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(WakaTheme.coral)
+                    .lineLimit(1)
+            }
+
+            if !note.noteText.isEmpty {
+                Text(note.noteText)
+                    .font(.caption)
+                    .foregroundStyle(activeCanvasForeground.opacity(0.88))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+        .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(accent)
                 .frame(width: 4)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(note.noteText.isEmpty ? "Đánh dấu màu \(note.color.title)" : "Ghi chú")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(accent)
-
-                    Spacer()
-
-                    Button("Sửa") {
-                        viewModel.beginEditingExistingHighlight(note)
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(WakaTheme.teal)
-
-                    HighlightDeleteConfirmationButton(note: note, onDelete: viewModel.deleteHighlight)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(WakaTheme.coral)
-                }
-
-                if !note.noteText.isEmpty {
-                    Text(note.noteText)
-                        .font(.caption)
-                        .foregroundStyle(activeCanvasForeground.opacity(0.88))
-                }
-            }
         }
         .padding(10)
         .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
@@ -4404,15 +4657,16 @@ struct ReaderView: View {
             Divider()
                 .overlay(activeCanvasForeground.opacity(0.16))
 
-            HStack(spacing: 10) {
+            epubChapterNavigationStack { fixedHorizontal in
                 if chapter.index > 0 {
                     Button {
                         viewModel.openUnitIfEntitled(chapter.index - 1, paragraphIndex: 0)
                     } label: {
                         Label("Chương trước", systemImage: "arrow.left")
                             .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: fixedHorizontal, vertical: true)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(12)
                             .background(activeCanvasForeground.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                     }
                     .foregroundStyle(activeCanvasForeground)
@@ -4429,8 +4683,9 @@ struct ReaderView: View {
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
+                        .fixedSize(horizontal: fixedHorizontal, vertical: true)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(12)
                         .background(nextUnlocked ? WakaTheme.teal : WakaTheme.vipGold, in: RoundedRectangle(cornerRadius: 12))
                     }
                 }
@@ -4479,6 +4734,13 @@ struct ReaderView: View {
             }
         }
         .padding(.top, 12)
+    }
+
+    private func epubChapterNavigationStack<Content: View>(@ViewBuilder content: (Bool) -> Content) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { content(true) }
+            VStack(spacing: 10) { content(false) }
+        }
     }
 
     // MARK: - F11 Native PDFKit Fixed-Layout Reader Canvas
@@ -5037,7 +5299,7 @@ private struct ReaderTypographyControlsSheet: View {
                     }
                 }
                 Section("Màu nền") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: themeWidth), spacing: 8)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: min(themeWidth, 160)), spacing: 8, alignment: .top)], spacing: 10) {
                         ForEach(ReaderThemeMode.allCases) { theme in
                             let selected = viewModel.preferences.theme == theme
                             Button {
@@ -5056,6 +5318,8 @@ private struct ReaderTypographyControlsSheet: View {
                                     Text(theme.title)
                                         .font(.caption2.weight(selected ? .bold : .regular))
                                         .foregroundStyle(selected ? WakaTheme.teal : .primary)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
@@ -5066,7 +5330,7 @@ private struct ReaderTypographyControlsSheet: View {
                 }
 
                 Section("Cỡ chữ và phông chữ") {
-                    HStack {
+                    HStack(spacing: 0) {
                         Button {
                             viewModel.updatePreferences {
                                 $0.fontSize = max(14, $0.fontSize - 2)
@@ -5074,17 +5338,23 @@ private struct ReaderTypographyControlsSheet: View {
                         } label: {
                             Text("A-")
                                 .font(.headline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .padding(.horizontal, 6)
                                 .frame(minWidth: 48, minHeight: 44)
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Giảm cỡ chữ")
 
-                        Spacer()
+                        Spacer(minLength: 8)
                         Text("\(Int(viewModel.preferences.fontSize)) pt")
                             .font(.headline.monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .layoutPriority(1)
                             .accessibilityIdentifier("reader.fontSize")
-                        Spacer()
+                        Spacer(minLength: 8)
 
                         Button {
                             viewModel.updatePreferences {
@@ -5093,6 +5363,9 @@ private struct ReaderTypographyControlsSheet: View {
                         } label: {
                             Text("A+")
                                 .font(.headline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .padding(.horizontal, 6)
                                 .frame(minWidth: 48, minHeight: 44)
                                 .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                         }
@@ -5810,7 +6083,8 @@ private struct EPUBPageCanvas<Block: View, Footer: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let measured = (0..<count).map { heights[$0] ?? 0 }
+            let measuredHeights = heights
+            let measured = (0..<count).map { measuredHeights[$0] ?? 0 }
             let pages = EPUBPageBreaks.ranges(heights: measured, capacity: geo.size.height - 76)
             let selected = pages.firstIndex { $0.contains(anchor) } ?? 0
             ZStack {
@@ -5836,7 +6110,8 @@ private struct EPUBPageCanvas<Block: View, Footer: View>: View {
                 } else {
                     VStack(spacing: 0) {
                         TabView(selection: Binding(get: { selected }, set: { index in
-                            guard pages.indices.contains(index), index != selected else { return }
+                            guard pages.indices.contains(index), index != selected,
+                                  heights == measuredHeights else { return }
                             onSelect(pages[index].lowerBound)
                         })) {
                             ForEach(pages.indices, id: \.self) { page in
@@ -5859,6 +6134,7 @@ private struct EPUBPageCanvas<Block: View, Footer: View>: View {
                             }
                         }
                         .tabViewStyle(.page(indexDisplayMode: .never))
+                        .id(pages)
                         Text("\(selected + 1) / \(pages.count)")
                             .font(.caption.monospacedDigit())
                             .frame(height: 32)
@@ -5874,7 +6150,7 @@ private struct EPUBPageCanvas<Block: View, Footer: View>: View {
 
 enum EPUBAnchor {
     static func visible(top: CGFloat, height: CGFloat, viewport: CGFloat) -> Bool {
-        top.isFinite && height.isFinite && viewport.isFinite && height > 0 &&
+        top.isFinite && height.isFinite && viewport.isFinite && viewport > 0 && height > 0 &&
             top < viewport && top + height > 0.5
     }
 }

@@ -57,12 +57,27 @@ final class EpubNightTests: XCTestCase {
         if app.frame.width >= 768 {
             let device = XCUIDevice.shared
             defer { device.orientation = .portrait }
+            func waitForRotation(landscape: Bool) {
+                let deadline = ProcessInfo.processInfo.systemUptime + 10
+                while ProcessInfo.processInfo.systemUptime < deadline {
+                    let frame = app.frame
+                    if frame.width > 0, frame.height > 0,
+                       (landscape ? frame.width > frame.height : frame.height > frame.width),
+                       position.exists, position.label == chapter, position.value as? String == paragraph {
+                        return
+                    }
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+                }
+                XCTFail("Reader did not restore its position after rotation")
+            }
             device.orientation = .landscapeLeft
+            waitForRotation(landscape: true)
             shot("EpubLandscape")
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
             XCTAssertEqual(position.label, chapter)
             XCTAssertEqual(position.value as? String, paragraph)
             device.orientation = .portrait
+            waitForRotation(landscape: false)
             shot("EpubPortrait")
             XCTAssertGreaterThan(app.frame.height, app.frame.width)
             XCTAssertEqual(position.value as? String, paragraph)

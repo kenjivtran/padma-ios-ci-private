@@ -227,7 +227,7 @@ struct ScreenRouteRecord: Codable, Identifiable, Equatable {
 
 // MARK: - Core Content, Format & Entitlement Models (F02–F14)
 
-enum BookFormat: String, CaseIterable, Codable, Identifiable {
+enum BookFormat: String, CaseIterable, Codable, Identifiable, Sendable {
     case epub
     case audiobook
     case pdf
@@ -263,7 +263,7 @@ enum BookFormat: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-enum BookCategory: String, CaseIterable, Codable, Identifiable {
+enum BookCategory: String, CaseIterable, Codable, Identifiable, Sendable {
     case all = "Tất cả"
     case literature = "Văn học Việt"
     case business = "Kinh tế & Quản trị"
@@ -287,7 +287,7 @@ enum BookCategory: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-enum BookAccessTier: String, Codable, CaseIterable {
+enum BookAccessTier: String, Codable, CaseIterable, Sendable {
     case free
     case vipIncluded
     case retailOnly
@@ -354,7 +354,7 @@ struct AccessPromptAlert: Identifiable, Equatable {
     let suggestVIPOrPurchase: Bool
 }
 
-struct CoverArtworkSpec: Codable, Hashable {
+struct CoverArtworkSpec: Codable, Hashable, Sendable {
     let primaryHex: String
     let secondaryHex: String
     let accentHex: String
@@ -363,7 +363,7 @@ struct CoverArtworkSpec: Codable, Hashable {
     let editionTag: String
 }
 
-struct FootnoteItem: Codable, Identifiable, Hashable {
+struct FootnoteItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let marker: String
     let noteText: String
@@ -371,7 +371,7 @@ struct FootnoteItem: Codable, Identifiable, Hashable {
     let linkedParagraphIndex: Int?
 }
 
-struct BookParagraph: Codable, Identifiable, Hashable {
+struct BookParagraph: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let index: Int
     let text: String
@@ -380,9 +380,13 @@ struct BookParagraph: Codable, Identifiable, Hashable {
     let illustrationSymbol: String?
     let illustrationPaletteHex: [String]
     let footnotes: [FootnoteItem]
+    var illustrationURL: String? = nil
+    var illustrationAlt: String? = nil
+    var illustrationWidth: Double? = nil
+    var illustrationHeight: Double? = nil
 }
 
-struct BookChapter: Codable, Identifiable, Hashable {
+struct BookChapter: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let index: Int
     let title: String
@@ -392,7 +396,7 @@ struct BookChapter: Codable, Identifiable, Hashable {
     let paragraphs: [BookParagraph]
 }
 
-struct TOCEntry: Codable, Identifiable, Hashable {
+struct TOCEntry: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let level: Int
@@ -401,14 +405,14 @@ struct TOCEntry: Codable, Identifiable, Hashable {
     let children: [TOCEntry]
 }
 
-struct ReadingJumpLocation: Codable, Hashable, Identifiable {
+struct ReadingJumpLocation: Codable, Hashable, Identifiable, Sendable {
     let id: UUID
     let chapterIndex: Int
     let paragraphIndex: Int
     let label: String
 }
 
-struct PDFPageItem: Codable, Identifiable, Hashable {
+struct PDFPageItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let pageNumber: Int
     let title: String
@@ -419,7 +423,7 @@ struct PDFPageItem: Codable, Identifiable, Hashable {
     let diagramLabels: [String]
 }
 
-struct ComicPanelItem: Codable, Identifiable, Hashable {
+struct ComicPanelItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let panelIndex: Int
     let caption: String
@@ -431,7 +435,7 @@ struct ComicPanelItem: Codable, Identifiable, Hashable {
     let failsOnFirstLoad: Bool
 }
 
-struct ComicChapterItem: Codable, Identifiable, Hashable {
+struct ComicChapterItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let index: Int
     let title: String
@@ -439,7 +443,7 @@ struct ComicChapterItem: Codable, Identifiable, Hashable {
     let panels: [ComicPanelItem]
 }
 
-struct VoiceProfile: Codable, Identifiable, Hashable {
+struct VoiceProfile: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let regionLabel: String
@@ -447,7 +451,7 @@ struct VoiceProfile: Codable, Identifiable, Hashable {
     let speedCalibration: Double
 }
 
-struct AudioChapterItem: Codable, Identifiable, Hashable {
+struct AudioChapterItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let index: Int
     let title: String
@@ -456,7 +460,7 @@ struct AudioChapterItem: Codable, Identifiable, Hashable {
     let transcriptPreview: String
 }
 
-struct ChapterRowSummary: Identifiable, Hashable {
+struct ChapterRowSummary: Identifiable, Hashable, Sendable {
     let id: String
     let index: Int
     let title: String
@@ -465,7 +469,7 @@ struct ChapterRowSummary: Identifiable, Hashable {
     let metaText: String
 }
 
-struct Book: Codable, Identifiable, Hashable {
+struct Book: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let subtitle: String
@@ -7167,6 +7171,13 @@ struct LibraryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         accountIsolationHeader
+
+                        NavigationLink {
+                            LocalLibraryView()
+                        } label: {
+                            Label("Kho sách trên máy", systemImage: "externaldrive")
+                        }
+                        .padding(.horizontal, 16)
 
                         switch sectionFilter {
                         case .readingShelf:

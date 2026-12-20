@@ -61,51 +61,188 @@ struct PadmaShelf: View {
     let accountID: String
     @State private var selection: PadmaTitle?
     @State private var all = false
+    @State private var shelfWidth: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var cardWidth: CGFloat {
-        if typeSize.isAccessibilitySize { return 188 }
-        return sizeClass == .regular ? 162 : 136
+
+    private var horizontalPadding: CGFloat {
+        shelfWidth > 0 && shelfWidth < 360 ? 12 : 16
     }
+
+    private var contentWidth: CGFloat {
+        max(0, shelfWidth - horizontalPadding * 2)
+    }
+
+    private var gridSpacing: CGFloat {
+        contentWidth > 0 && contentWidth < 340 ? 12 : 16
+    }
+
+    private var carouselSpacing: CGFloat {
+        contentWidth > 0 && contentWidth < 340 ? 12 : 14
+    }
+
+    private var baseCardWidth: CGFloat {
+        guard contentWidth > 0 else { return sizeClass == .regular ? 156 : 136 }
+        if contentWidth < 330 { return 134 }
+        if contentWidth < 430 { return 136 }
+        if contentWidth < 600 { return 146 }
+        if contentWidth < 730 { return 150 }
+        return 162
+    }
+
+    private var typeScale: CGFloat {
+        switch typeSize {
+        case .xSmall, .small, .medium, .large: return 1.0
+        case .xLarge: return 1.08
+        case .xxLarge: return 1.16
+        case .xxxLarge: return 1.26
+        case .accessibility1: return 1.40
+        case .accessibility2: return 1.55
+        case .accessibility3: return 1.72
+        case .accessibility4: return 1.90
+        case .accessibility5: return 2.10
+        @unknown default: return typeSize.isAccessibilitySize ? 1.72 : 1.0
+        }
+    }
+
+    private var scaledCardWidth: CGFloat {
+        (baseCardWidth * typeScale).rounded(.toNearestOrAwayFromZero)
+    }
+
+    private var carouselCardWidth: CGFloat {
+        guard contentWidth > 0 else { return scaledCardWidth }
+        let maxAllowed = max(min(contentWidth, 120), contentWidth - 24)
+        return min(scaledCardWidth, maxAllowed)
+    }
+
+    private var gridMinColumnWidth: CGFloat {
+        let desired = max(112, scaledCardWidth - 6)
+        guard contentWidth > 0 else { return desired }
+        return min(desired, contentWidth)
+    }
+
+    private var coverHeight: CGFloat {
+        (baseCardWidth * min(typeScale, 1.22) * 1.28).rounded(.toNearestOrAwayFromZero)
+    }
+
+    private var titleLineLimit: Int? {
+        if typeSize.isAccessibilitySize { return nil }
+        if typeSize >= .xLarge { return all ? 6 : 5 }
+        return all ? 5 : 4
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Tủ sách Padma").font(.title3.bold())
-                Spacer()
-                if !PadmaTitle.catalog.isEmpty { Button(all ? "Thu gọn" : "Xem tất cả") { all.toggle() } }
+            Group {
+                if PadmaTitle.catalog.isEmpty {
+                    Text("Tủ sách Padma")
+                        .font(.title3.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text("Tủ sách Padma")
+                                .font(.title3.bold())
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 12)
+                            Button(all ? "Thu gọn" : "Xem tất cả") { all.toggle() }
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Tủ sách Padma")
+                                .font(.title3.bold())
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                            Button(all ? "Thu gọn" : "Xem tất cả") { all.toggle() }
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
+            .padding(.horizontal, horizontalPadding)
+
             if PadmaTitle.catalog.isEmpty {
                 Text("Chưa tải được danh mục Padma.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, horizontalPadding)
             } else if all {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth - 6), spacing: 16)], spacing: 20) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: gridMinColumnWidth), spacing: gridSpacing, alignment: .top)],
+                    alignment: .leading,
+                    spacing: 20
+                ) {
                     ForEach(PadmaTitle.catalog) { card($0) }
                 }
+                .padding(.horizontal, horizontalPadding)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(PadmaTitle.catalog) { card($0).frame(width: cardWidth) }
+                    LazyHStack(alignment: .top, spacing: carouselSpacing) {
+                        ForEach(PadmaTitle.catalog) {
+                            card($0).frame(width: carouselCardWidth, alignment: .topLeading)
+                        }
+                    }
+                    .padding(.horizontal, horizontalPadding)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
+                    let rounded = width.rounded(.down)
+                    if rounded > 0, abs(rounded - shelfWidth) >= 1 {
+                        shelfWidth = rounded
                     }
                 }
             }
         }
-        .padding(.horizontal, 16)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             PadmaSampleCache.shared.clear()
         }
         .onChange(of: accountID) { _, _ in selection = nil }
         .modifier(PadmaReaderPresentation(selection: $selection, accountID: accountID))
     }
+
     private func card(_ book: PadmaTitle) -> some View {
         Button { selection = book } label: {
             VStack(alignment: .leading, spacing: 7) {
                 AsyncImage(url: PadmaTitle.trusted(book.cover)) { phase in
-                    if let image = phase.image { image.resizable().scaledToFit() }
-                    else { Image(systemName: "book.closed").font(.largeTitle) }
-                }.frame(maxWidth: .infinity).frame(height: cardWidth * 1.28)
-                Text(book.title).font(.caption.bold()).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
-                Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử").font(.caption).foregroundStyle(.teal)
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("padma-book-" + book.id)
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "book.closed")
+                            .font(.largeTitle)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: coverHeight)
+                .accessibilityHidden(true)
+
+                Text(book.title)
+                    .font(.caption.bold())
+                    .lineSpacing(2)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(titleLineLimit)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(book.pdf.isEmpty ? "Xem trên Padma" : "Đọc thử")
+                    .font(.caption)
+                    .foregroundStyle(.teal)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("padma-book-" + book.id)
     }
 }
 
