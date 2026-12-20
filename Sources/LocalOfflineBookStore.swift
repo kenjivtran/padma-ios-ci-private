@@ -12,7 +12,7 @@ actor LocalOfflineBookStore {
     private let maximumBookBytes = 128 * 1024 * 1024
     private let maximumStoreBytes = 512 * 1024 * 1024
     private var generations: [String: UInt64] = [:]
-    private var activeStagingURLs: Set<URL> = []
+    private var activeStagingPaths: Set<String> = []
     private struct Manifest: Codable {
         let book: Book
         let assets: [String: String]
@@ -32,7 +32,7 @@ actor LocalOfflineBookStore {
               let c = URLComponents(string: trimmedAddress),
               let rawScheme = c.scheme?.lowercased(), ["http", "https"].contains(rawScheme),
               let host = c.host, !host.isEmpty,
-              let encodedHost = c.percentEncodedHost?.lowercased(), !encodedHost.isEmpty,
+              let encodedHost = c.encodedHost?.lowercased(), !encodedHost.isEmpty,
               c.user == nil, c.password == nil,
               c.query == nil, c.fragment == nil else { throw URLError(.badURL) }
         var normalizedPort = c.port
@@ -43,10 +43,16 @@ actor LocalOfflineBookStore {
             }
         }
         let segments = c.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
-        guard !segments.contains("."), !segments.contains("..") else { throw URLError(.badURL) }
+        for segment in segments {
+            guard let decoded = segment.removingPercentEncoding,
+                  decoded != ".", decoded != "..",
+                  !decoded.contains("/"), !decoded.contains("\\"), !decoded.contains("\0") else {
+                throw URLError(.badURL)
+            }
+        }
         var out = URLComponents()
         out.scheme = rawScheme
-        out.percentEncodedHost = encodedHost
+        out.encodedHost = encodedHost
         out.port = normalizedPort
         out.percentEncodedPath = segments.isEmpty ? "" : "/" + segments.joined(separator: "/")
         guard let canonical = out.string else { throw URLError(.badURL) }
@@ -71,12 +77,16 @@ actor LocalOfflineBookStore {
         return target
     }
 
+    private func canonicalPath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     private func cleanupOrphanedStaging(in parent: URL) {
         guard let entries = try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) else {
             return
         }
         for entry in entries where entry.lastPathComponent.hasPrefix(".pending-") {
-            if !activeStagingURLs.contains(entry.standardizedFileURL) {
+            if !activeStagingPaths.contains(canonicalPath(entry)) {
                 try? FileManager.default.removeItem(at: entry)
             }
         }
@@ -87,21 +97,22 @@ actor LocalOfflineBookStore {
     }
 
     func download(_ book: Book, address: String, account: String) async throws {
+        try Task.checkCancellation()
         guard book.format == .epub else { throw URLError(.unsupportedURL) }
         let target = try directory(address: address, account: account, id: book.id)
-        let targetKey = target.standardizedFileURL.path
+        let parent = target.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let targetKey = canonicalPath(parent) + "/" + target.lastPathComponent
         let generation = (generations[targetKey] ?? 0) &+ 1
         generations[targetKey] = generation
         let sourceID = String(book.id.dropFirst(5))
-        let parent = target.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         cleanupOrphanedStaging(in: parent)
         let staging = parent.appendingPathComponent(".pending-" + UUID().uuidString, isDirectory: true)
-        let stagingKey = staging.standardizedFileURL
-        activeStagingURLs.insert(stagingKey)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let stagingKey = canonicalPath(staging)
+        activeStagingPaths.insert(stagingKey)
         defer {
-            activeStagingURLs.remove(stagingKey)
+            activeStagingPaths.remove(stagingKey)
             try? FileManager.default.removeItem(at: staging)
         }
         var assets: [String: String] = [:]
@@ -150,7 +161,7 @@ actor LocalOfflineBookStore {
         try Task.checkCancellation()
         guard generations[targetKey] == generation else { throw CancellationError() }
         let existingTargetBytes = try diskBytes(target)
-        let occupied = max(0, (try diskBytes(root, excluding: activeStagingURLs)) - existingTargetBytes)
+        let occupied = max(0, (try diskBytes(root, excluding: activeStagingPaths)) - existingTargetBytes)
         guard occupied + stagedBytes <= maximumStoreBytes else {
             throw NSError(domain: "LocalLibrary", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: "Kho thử ngoại tuyến đã đầy. Hãy xóa một bản tải trước khi tải thêm."])
@@ -169,16 +180,20 @@ actor LocalOfflineBookStore {
         }
     }
 
-    private func diskBytes(_ directory: URL, excluding excludedRoots: Set<URL> = []) throws -> Int {
+    private func diskBytes(_ directory: URL, excluding excludedPaths: Set<String> = []) throws -> Int {
+        guard let topAttrs = try? FileManager.default.attributesOfItem(atPath: directory.path),
+              (topAttrs[.type] as? FileAttributeType) != .typeSymbolicLink else { return 0 }
+        if (topAttrs[.type] as? FileAttributeType) == .typeRegular {
+            return (topAttrs[.size] as? NSNumber)?.intValue ?? 0
+        }
         guard FileManager.default.fileExists(atPath: directory.path) else { return 0 }
         guard let iterator = FileManager.default.enumerator(
             at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
         ) else { return 0 }
         var total = 0
-        for case let file as URL in iterator {
-            let standardized = file.standardizedFileURL
-            if excludedRoots.contains(standardized) {
+        while let file = iterator.nextObject() as? URL {
+            if !excludedPaths.isEmpty && excludedPaths.contains(canonicalPath(file)) {
                 iterator.skipDescendants()
                 continue
             }
@@ -283,7 +298,8 @@ actor LocalOfflineBookStore {
 
     func remove(id: String, address: String, account: String) throws {
         let path = try directory(address: address, account: account, id: id)
-        let targetKey = path.standardizedFileURL.path
+        let parent = path.deletingLastPathComponent()
+        let targetKey = canonicalPath(parent) + "/" + path.lastPathComponent
         generations[targetKey] = (generations[targetKey] ?? 0) &+ 1
         if itemExistsIncludingSymlink(path) {
             try FileManager.default.removeItem(at: path)

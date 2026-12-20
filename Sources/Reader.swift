@@ -1501,18 +1501,31 @@ private enum WakaEPUBArchiveManager {
     }
 
     static func ensureLocalEPUBPackage(for book: Book, chapters: [BookChapter]) -> EPUBPackageStatus {
+        if book.id.hasPrefix("disk-") {
+            return EPUBPackageStatus(
+                isPackagedOnDisk: false,
+                containerKindLabel: "Kho EPUB cục bộ UTF-8",
+                fileSizeBytes: book.fileSizeBytes,
+                verifiedChapterCount: chapters.count,
+                utf8DiacriticsVerified: true
+            )
+        }
         let targetURL = archiveURL(for: book)
         let stagingDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("epub_stage_\(book.id)_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("epub_stage_\(UUID().uuidString)", isDirectory: true)
+        let tempArchiveURL = targetURL.deletingLastPathComponent()
+            .appendingPathComponent(".tmp_\(UUID().uuidString).epub")
         defer {
             try? FileManager.default.removeItem(at: stagingDir)
+            try? FileManager.default.removeItem(at: tempArchiveURL)
         }
 
         if !FileManager.default.fileExists(atPath: targetURL.path) {
             do {
                 try buildStagingOCF(in: stagingDir, book: book, chapters: chapters)
                 #if canImport(ZIPFoundation)
-                if let archive = Archive(url: targetURL, accessMode: .create) {
+                do {
+                    let archive = try Archive(url: tempArchiveURL, accessMode: .create, pathEncoding: .utf8)
                     try archive.addEntry(with: "mimetype", relativeTo: stagingDir, compressionMethod: .none)
                     var relativePaths: [String] = [
                         "META-INF/container.xml",
@@ -1525,6 +1538,11 @@ private enum WakaEPUBArchiveManager {
                     for rel in relativePaths {
                         try archive.addEntry(with: rel, relativeTo: stagingDir, compressionMethod: .deflate)
                     }
+                }
+                if FileManager.default.fileExists(atPath: targetURL.path) {
+                    _ = try FileManager.default.replaceItemAt(targetURL, withItemAt: tempArchiveURL)
+                } else {
+                    try FileManager.default.moveItem(at: tempArchiveURL, to: targetURL)
                 }
                 #else
                 try? FileManager.default.removeItem(at: targetURL)
@@ -1560,7 +1578,7 @@ private enum WakaEPUBArchiveManager {
         var diacriticsOK = true
 
         #if canImport(ZIPFoundation)
-        if let archive = Archive(url: targetURL, accessMode: .read) {
+        if let archive = try? Archive(url: targetURL, accessMode: .read, pathEncoding: .utf8) {
             for chapter in chapters {
                 let entryPath = "OEBPS/chapters/ch_\(chapter.index).xhtml"
                 if let entry = archive[entryPath] {
@@ -1568,6 +1586,7 @@ private enum WakaEPUBArchiveManager {
                     if (try? archive.extract(entry, consumer: { chunk in data.append(chunk) })) != nil {
                         let parserDelegate = EPUBXHTMLParagraphParser()
                         let xmlParser = XMLParser(data: data)
+                        xmlParser.shouldResolveExternalEntities = false
                         xmlParser.delegate = parserDelegate
                         if xmlParser.parse(), !parserDelegate.extractedParagraphs.isEmpty {
                             verifiedCount += 1
@@ -1580,6 +1599,8 @@ private enum WakaEPUBArchiveManager {
                     }
                 }
             }
+        } else {
+            diacriticsOK = false
         }
         let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
@@ -3421,14 +3442,19 @@ struct ReaderView: View {
 
                 if book.format == .epub && viewModel.preferences.showReadingRuler {
                     focusReadingRulerOverlay(viewportHeight: outerGeo.size.height)
+                        .allowsHitTesting(false)
                 }
 
                 if !viewModel.jumpHistoryStack.isEmpty {
                     floatingReturnJumpPill
                 }
             }
-            .onChange(of: outerGeo.size) { oldSize, newSize in
-                if abs(oldSize.width - newSize.width) > 1 { viewModel.handleContainerSizeChange(newSize) }
+            .animation(.easeInOut(duration: 0.18), value: viewModel.showToolbars)
+            .onChange(of: outerGeo.size, initial: true) { oldSize, newSize in
+                guard newSize.width > 1, newSize.height > 1 else { return }
+                if abs(oldSize.width - newSize.width) > 1 || abs(oldSize.height - newSize.height) > 1 || oldSize == .zero {
+                    viewModel.handleContainerSizeChange(newSize)
+                }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -5128,15 +5154,79 @@ private struct ReaderTOCDrawerSheet: View {
     @ObservedObject var viewModel: WakaReaderViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var expandedIDs: Set<String> = []
+    @State private var didInitializeExpansion = false
+
+    private var activeEntryID: String? {
+        var chapterEntries: [(order: Int, entry: TOCEntry)] = []
+        var counter = 0
+        func visit(_ nodes: [TOCEntry]) {
+            for node in nodes {
+                if node.chapterIndex == viewModel.currentChapterIndex {
+                    chapterEntries.append((counter, node))
+                }
+                counter += 1
+                visit(node.children)
+            }
+        }
+        visit(viewModel.tocEntries)
+        guard !chapterEntries.isEmpty else { return nil }
+        let targetParagraph = max(0, viewModel.currentParagraphIndex)
+        let eligible = chapterEntries.filter { $0.entry.paragraphIndex <= targetParagraph }
+        if let best = eligible.max(by: {
+            $0.entry.paragraphIndex != $1.entry.paragraphIndex
+                ? $0.entry.paragraphIndex < $1.entry.paragraphIndex
+                : $0.order < $1.order
+        }) {
+            return best.entry.id
+        }
+        return chapterEntries.min(by: {
+            $0.entry.paragraphIndex != $1.entry.paragraphIndex
+                ? $0.entry.paragraphIndex < $1.entry.paragraphIndex
+                : $0.order < $1.order
+        })?.entry.id
+    }
+
+    private var visibleTOCRows: [TOCEntry] {
+        var out: [TOCEntry] = []
+        func appendVisible(_ nodes: [TOCEntry]) {
+            for node in nodes {
+                out.append(node)
+                if expandedIDs.contains(node.id) && !node.children.isEmpty {
+                    appendVisible(node.children)
+                }
+            }
+        }
+        appendVisible(viewModel.tocEntries)
+        return out
+    }
+
+    private func ancestors(of targetID: String, in nodes: [TOCEntry]) -> Set<String> {
+        var path: [String] = []
+        func dfs(_ items: [TOCEntry], current: [String]) -> Bool {
+            for item in items {
+                if item.id == targetID {
+                    path = current
+                    return true
+                }
+                if dfs(item.children, current: current + [item.id]) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ = dfs(nodes, current: [])
+        return Set(path)
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 switch viewModel.book.format {
                 case .epub, .audiobook:
-                    Section("Mục lục nhiều cấp (\(viewModel.chapters.count) chương)") {
-                        ForEach(viewModel.tocEntries) { root in
-                            tocTreeRow(entry: root)
+                    let currentID = activeEntryID
+                    Section("Mục lục nhiều cấp (\(max(viewModel.chapters.count, viewModel.book.totalUnitCount)) chương)") {
+                        ForEach(visibleTOCRows) { row in
+                            tocFlatRow(entry: row, activeID: currentID)
                         }
                     }
                 case .pdf:
@@ -5202,76 +5292,77 @@ private struct ReaderTOCDrawerSheet: View {
                 }
             }
             .onAppear {
-                if expandedIDs.isEmpty {
-                    expandedIDs = Set(viewModel.tocEntries.map(\.id))
+                if !didInitializeExpansion {
+                    didInitializeExpansion = true
+                    var initial = Set(viewModel.tocEntries.map(\.id))
+                    if let currentID = activeEntryID {
+                        initial.formUnion(ancestors(of: currentID, in: viewModel.tocEntries))
+                    }
+                    expandedIDs = initial
                 }
             }
         }
     }
 
-    private func tocTreeRow(entry: TOCEntry) -> AnyView {
+    @ViewBuilder
+    private func tocFlatRow(entry: TOCEntry, activeID: String?) -> some View {
         let unlocked = viewModel.entitlement.canOpenUnit(entry.chapterIndex)
-        let isCurrent = viewModel.currentChapterIndex == entry.chapterIndex
-            && (entry.level == 1 || viewModel.currentParagraphIndex == entry.paragraphIndex)
+        let isCurrent = (entry.id == activeID)
         let isExpanded = expandedIDs.contains(entry.id)
 
-        return AnyView(
-            Group {
-                HStack(spacing: 8) {
-                    if !entry.children.isEmpty {
-                        Button {
-                            if isExpanded {
-                                expandedIDs.remove(entry.id)
-                            } else {
-                                expandedIDs.insert(entry.id)
-                            }
-                        } label: {
-                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(WakaTheme.teal)
-                                .frame(width: 22, height: 22)
-                        }
-                        .buttonStyle(.plain)
+        HStack(spacing: 8) {
+            if !entry.children.isEmpty {
+                Button {
+                    if isExpanded {
+                        expandedIDs.remove(entry.id)
                     } else {
-                        Spacer().frame(width: 22)
+                        expandedIDs.insert(entry.id)
                     }
-
-                    Button {
-                        let returnLabel = "Ch.\(viewModel.currentChapterIndex + 1) • Đoạn \(viewModel.currentParagraphIndex + 1)"
-                        dismiss()
-                        viewModel.openUnitIfEntitled(
-                            entry.chapterIndex,
-                            paragraphIndex: entry.paragraphIndex,
-                            recordReturnLabel: returnLabel
-                        )
-                    } label: {
-                        HStack {
-                            Text(entry.title)
-                                .font(entry.level == 1 ? .subheadline.weight(.bold) : .footnote)
-                                .foregroundStyle(isCurrent ? WakaTheme.teal : .primary)
-                            Spacer()
-                            if !unlocked {
-                                Image(systemName: "lock.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(WakaTheme.vipGold)
-                            } else if isCurrent {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(WakaTheme.teal)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
+                } label: {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(WakaTheme.teal)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
-                .padding(.leading, CGFloat(max(0, entry.level - 1)) * 16)
-
-                if isExpanded {
-                    ForEach(entry.children) { child in
-                        tocTreeRow(entry: child)
-                    }
-                }
+                .buttonStyle(.plain)
+            } else {
+                Spacer().frame(width: 28)
             }
-        )
+
+            Button {
+                let sameSpot = viewModel.currentChapterIndex == entry.chapterIndex
+                    && viewModel.currentParagraphIndex == entry.paragraphIndex
+                let returnLabel: String? = sameSpot
+                    ? nil
+                    : "Ch.\(viewModel.currentChapterIndex + 1) • Đoạn \(viewModel.currentParagraphIndex + 1)"
+                dismiss()
+                viewModel.openUnitIfEntitled(
+                    entry.chapterIndex,
+                    paragraphIndex: entry.paragraphIndex,
+                    recordReturnLabel: returnLabel
+                )
+            } label: {
+                HStack {
+                    Text(entry.title)
+                        .font(entry.level == 1 ? .subheadline.weight(.bold) : .footnote)
+                        .foregroundStyle(isCurrent ? WakaTheme.teal : .primary)
+                    Spacer()
+                    if !unlocked {
+                        Image(systemName: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(WakaTheme.vipGold)
+                    } else if isCurrent {
+                        Image(systemName: "bookmark.fill")
+                            .font(.caption)
+                            .foregroundStyle(WakaTheme.teal)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, CGFloat(max(0, entry.level - 1)) * 16)
     }
 }
 
@@ -5448,14 +5539,16 @@ private struct ReaderFootnoteDetailSheet: View {
                         .lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("reader.footnote.body")
-                    if let chapter = footnote.linkedChapterIndex {
+                    if let chapter = footnote.linkedChapterIndex, chapter >= 0 {
+                        let safeParagraph = max(0, footnote.linkedParagraphIndex ?? 0)
                         Button(action: onFollowLink) {
-                            Label("Đến chương \(chapter + 1), đoạn \((footnote.linkedParagraphIndex ?? 0) + 1)",
+                            Label("Đến chương \(chapter + 1), đoạn \(safeParagraph + 1)",
                                   systemImage: "arrow.up.right")
                                 .font(.body.weight(.semibold))
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("reader.footnote.follow")
                     }

@@ -4229,7 +4229,9 @@ final class AppState: ObservableObject {
         playbackTimer?.invalidate()
         ticksSinceDiskCheckpoint = 0
         playbackTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.handlePlaybackTick(dt: 0.25)
+            Task { @MainActor [weak self] in
+                self?.handlePlaybackTick(dt: 0.25)
+            }
         }
     }
 
@@ -4327,7 +4329,9 @@ final class AppState: ObservableObject {
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
             if reason == .oldDeviceUnavailable {
-                self?.simulateHeadphoneUnplug()
+                Task { @MainActor [weak self] in
+                    self?.simulateHeadphoneUnplug()
+                }
             }
         }
 
@@ -4340,11 +4344,16 @@ final class AppState: ObservableObject {
                   let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
             switch type {
             case .began:
-                self?.simulateAudioInterruptionBegan()
+                Task { @MainActor [weak self] in
+                    self?.simulateAudioInterruptionBegan()
+                }
             case .ended:
                 let optRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
                 let opts = AVAudioSession.InterruptionOptions(rawValue: optRaw)
-                self?.simulateAudioInterruptionEnded(shouldResumeSignal: opts.contains(.shouldResume))
+                let shouldResume = opts.contains(.shouldResume)
+                Task { @MainActor [weak self] in
+                    self?.simulateAudioInterruptionEnded(shouldResumeSignal: shouldResume)
+                }
             @unknown default:
                 break
             }
@@ -4355,7 +4364,7 @@ final class AppState: ObservableObject {
     private func updateSystemNowPlayingCenter() {
         #if os(iOS)
         guard let session = playbackSession else { return }
-        var info: [String: Any] = [
+        let info: [String: Any] = [
             MPMediaItemPropertyTitle: session.chapterOrEpisodeTitle,
             MPMediaItemPropertyAlbumTitle: session.title,
             MPMediaItemPropertyArtist: session.authorOrHost,
@@ -6193,10 +6202,28 @@ struct SearchView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.horizontalSizeClass) private var sizeClass
 
+    private var trimmedSearchQuery: String {
+        appState.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var hasActiveFilterOrQuery: Bool {
-        !appState.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmedSearchQuery.isEmpty
             || appState.searchSelectedCategory != .all
             || appState.searchSelectedFormat != nil
+    }
+
+    private var emptyResultDescription: String {
+        if trimmedSearchQuery.isEmpty {
+            return "Không có ấn phẩm nào khớp bộ lọc danh mục hoặc định dạng hiện tại. Hãy thử đổi bộ lọc."
+        }
+        return "Không có kết quả cho từ khóa \"\(trimmedSearchQuery)\". Hãy thử từ khóa tiếng Việt khác hoặc xóa bộ lọc."
+    }
+
+    private func resetSearchAndFilters() {
+        appState.searchSelectedCategory = .all
+        appState.searchSelectedFormat = nil
+        appState.clearSearchQuery()
+        appState.triggerSearch(query: "", category: .all, format: .some(nil))
     }
 
     var body: some View {
@@ -6238,7 +6265,9 @@ struct SearchView: View {
             .autocorrectionDisabled(true)
             .submitLabel(.search)
             .onSubmit {
-                appState.commitSearchHistory(appState.searchQuery)
+                if !trimmedSearchQuery.isEmpty {
+                    appState.commitSearchHistory(trimmedSearchQuery)
+                }
             }
             .accessibilityLabel("Ô nhập từ khóa tìm kiếm tiếng Việt")
 
@@ -6355,6 +6384,7 @@ struct SearchView: View {
                         keywords: appState.currentPartition.searchHistory,
                         removable: true,
                         onSelect: { term in
+                            appState.commitSearchHistory(term)
                             appState.triggerSearch(query: term)
                         },
                         onRemove: { term in
@@ -6417,13 +6447,11 @@ struct SearchView: View {
     private var searchResultsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Kết quả (\(appState.searchResults.count))")
+                Text(appState.isSearchingAsync ? "Đang tìm kiếm..." : "Kết quả (\(appState.searchResults.count))")
                     .font(.headline)
                 Spacer()
                 Button("Đặt lại bộ lọc") {
-                    appState.searchSelectedCategory = .all
-                    appState.searchSelectedFormat = nil
-                    appState.clearSearchQuery()
+                    resetSearchAndFilters()
                 }
                 .font(.caption.bold())
                 .foregroundStyle(WakaTheme.teal)
@@ -6437,14 +6465,12 @@ struct SearchView: View {
                         .foregroundStyle(WakaTheme.secondaryText)
                     Text("Không tìm thấy ấn phẩm phù hợp")
                         .font(.headline)
-                    Text("Không có kết quả cho từ khóa \"\(appState.searchQuery)\". Hãy thử từ khóa tiếng Việt khác hoặc xóa bộ lọc.")
+                    Text(emptyResultDescription)
                         .font(.caption)
                         .foregroundStyle(WakaTheme.secondaryText)
                         .multilineTextAlignment(.center)
                     Button("Xóa từ khóa & Xem tất cả") {
-                        appState.searchSelectedCategory = .all
-                        appState.searchSelectedFormat = nil
-                        appState.clearSearchQuery()
+                        resetSearchAndFilters()
                     }
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
@@ -6464,8 +6490,8 @@ struct SearchView: View {
                         }
                         .buttonStyle(.plain)
                         .simultaneousGesture(TapGesture().onEnded {
-                            if !appState.searchQuery.isEmpty {
-                                appState.commitSearchHistory(appState.searchQuery)
+                            if !trimmedSearchQuery.isEmpty {
+                                appState.commitSearchHistory(trimmedSearchQuery)
                             }
                         })
                     }

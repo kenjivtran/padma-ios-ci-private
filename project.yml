@@ -27,6 +27,8 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: Waka Local
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSLocalNetworkUsageDescription: Đọc kho sách thử nghiệm từ máy tính của bạn.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -48,7 +50,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests
-        excludes: ["UI/**"]
+        excludes: ["UI", "UI/**"]
     dependencies:
       - target: WakaLocal
     settings:
@@ -72,4 +74,11 @@ schemes:
         WakaLocalTests: [test]
         WakaUITests: [test]
     test:
-      targets: [WakaLocalTests, WakaUITests]
+      config: Debug
+      targets:
+        - name: WakaLocalTests
+          parallelizable: false
+          randomExecutionOrder: false
+        - name: WakaUITests
+          parallelizable: false
+          randomExecutionOrder: false

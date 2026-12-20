@@ -169,6 +169,8 @@ struct LocalEPUBImageView: View {
     let paragraph: BookParagraph
     @State private var attempt = UUID()
     @State private var offlineImage: UIImage? = nil
+    @State private var decodedOfflineSize: CGSize? = nil
+    @State private var loadedOfflineURL: String? = nil
     @State private var offlineErrorMessage: String? = nil
 
     private var isOfflineCandidate: Bool {
@@ -188,26 +190,45 @@ struct LocalEPUBImageView: View {
            width.isFinite, height.isFinite, width > 0, height > 0 {
             return CGFloat(max(0.2, min(5, width / height)))
         }
-        if let img = offlineImage, img.size.width > 0, img.size.height > 0 {
-            return CGFloat(max(0.2, min(5, img.size.width / img.size.height)))
+        if isOfflineCandidate,
+           loadedOfflineURL == paragraph.illustrationURL,
+           let size = decodedOfflineSize, size.width > 0, size.height > 0 {
+            return CGFloat(max(0.2, min(5, size.width / size.height)))
         }
         return 0.75
+    }
+
+    @ViewBuilder
+    private func errorPlaceholder(_ text: String, action: @escaping () -> Void) -> some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 8) {
+                Image(systemName: "photo").accessibilityHidden(true)
+                Text(text).font(.caption).multilineTextAlignment(.center)
+                Button("Thử lại", action: action).buttonStyle(.bordered).controlSize(.small)
+            }
+            .padding(8)
+            HStack(spacing: 8) {
+                Image(systemName: "photo").accessibilityHidden(true)
+                Text(text).font(.caption).lineLimit(1)
+                Button("Thử lại", action: action).buttonStyle(.bordered).controlSize(.mini)
+            }
+            .padding(.horizontal, 8)
+        }
+        .foregroundStyle(.black)
     }
 
     var body: some View {
         ZStack {
             Color.white
             if isOfflineCandidate {
-                if let img = offlineImage {
+                if loadedOfflineURL == paragraph.illustrationURL, let img = offlineImage {
                     Image(uiImage: img).resizable().scaledToFit()
                         .accessibilityLabel(LocalEPUBAssetPolicy.alt(paragraph.illustrationAlt))
-                } else if let errorText = offlineErrorMessage {
-                    VStack(spacing: 8) {
-                        Image(systemName: "photo")
-                        Text(errorText).font(.caption)
-                        Button("Thử lại") { attempt = UUID() }
+                } else if loadedOfflineURL == paragraph.illustrationURL, let errorText = offlineErrorMessage {
+                    errorPlaceholder(errorText) {
+                        offlineErrorMessage = nil
+                        attempt = UUID()
                     }
-                    .foregroundStyle(.black)
                 } else {
                     ProgressView().tint(.gray)
                 }
@@ -218,12 +239,7 @@ struct LocalEPUBImageView: View {
                         image.resizable().scaledToFit()
                             .accessibilityLabel(LocalEPUBAssetPolicy.alt(paragraph.illustrationAlt))
                     case .failure:
-                        VStack(spacing: 8) {
-                            Image(systemName: "photo")
-                            Text("Không tải được hình").font(.caption)
-                            Button("Thử lại") { attempt = UUID() }
-                        }
-                        .foregroundStyle(.black)
+                        errorPlaceholder("Không tải được hình") { attempt = UUID() }
                     case .empty:
                         ProgressView().tint(.gray)
                     @unknown default:
@@ -243,15 +259,27 @@ struct LocalEPUBImageView: View {
         .task(id: (paragraph.illustrationURL ?? "") + "\n" + attempt.uuidString) {
             offlineImage = nil
             offlineErrorMessage = nil
-            guard isOfflineCandidate else { return }
+            guard isOfflineCandidate else {
+                loadedOfflineURL = nil
+                decodedOfflineSize = nil
+                return
+            }
             let rawURL = paragraph.illustrationURL
+            loadedOfflineURL = rawURL
             let root = LocalOfflineBookStore.defaultRoot
+            let worker = Task.detached(priority: .utility) { () throws -> UIImage in
+                let cgImage = try LocalEPUBAssetPolicy.decodeOfflineCGImage(rawURL: rawURL, root: root)
+                return UIImage(cgImage: cgImage)
+            }
             do {
-                let cgImage: CGImage = try await Task(priority: .utility) {
-                    try LocalEPUBAssetPolicy.decodeOfflineCGImage(rawURL: rawURL, root: root)
-                }.value
+                let decoded = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
                 try Task.checkCancellation()
-                offlineImage = UIImage(cgImage: cgImage)
+                decodedOfflineSize = decoded.size
+                offlineImage = decoded
             } catch is CancellationError {
             } catch let error as LocalEPUBAssetPolicy.OfflineDecodeError {
                 guard !Task.isCancelled else { return }
@@ -262,8 +290,13 @@ struct LocalEPUBImageView: View {
                     offlineErrorMessage = "Không đọc được hình ngoại tuyến"
                 }
             } catch {
-                if !Task.isCancelled {
+                guard !Task.isCancelled else { return }
+                let ns = error as NSError
+                if (ns.domain == NSCocoaErrorDomain && (ns.code == NSFileNoSuchFileError || ns.code == NSFileReadNoSuchFileError))
+                    || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT)) {
                     offlineErrorMessage = "Ảnh ngoại tuyến không còn trên thiết bị"
+                } else {
+                    offlineErrorMessage = "Không đọc được hình ngoại tuyến"
                 }
             }
         }

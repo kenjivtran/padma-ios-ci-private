@@ -1628,8 +1628,23 @@ final class WakaAudioEngine: ObservableObject {
     }
 
     var progressFraction: Double {
-        guard durationSeconds > 0 else { return 0 }
+        guard durationSeconds.isFinite, durationSeconds > 0, currentSeconds.isFinite else { return 0 }
         return min(1.0, max(0.0, currentSeconds / durationSeconds))
+    }
+
+    private static func safeDuration(_ raw: Double) -> Double {
+        guard raw.isFinite, raw > 0 else { return 10.0 }
+        return max(10.0, raw)
+    }
+
+    private static func safePosition(_ raw: Double, maxDuration: Double) -> Double {
+        guard raw.isFinite, maxDuration.isFinite, maxDuration > 0 else { return 0 }
+        return min(maxDuration, max(0.0, raw))
+    }
+
+    private static func safePlaybackRate(_ raw: Double) -> Double {
+        guard raw.isFinite else { return 1.0 }
+        return min(2.0, max(0.75, raw))
     }
 
     // MARK: Account & Entitlement Helpers
@@ -1734,7 +1749,7 @@ final class WakaAudioEngine: ObservableObject {
         let saved = savedCheckpoint(for: book)
         let requestedIndex: Int
         let requestedPosition: Double
-        let isRestoringSavedChapter: Bool
+        var isRestoringSavedChapter: Bool
 
         if let chapterIndex {
             requestedIndex = max(0, min(chapterIndex, chapters.count - 1))
@@ -1759,6 +1774,7 @@ final class WakaAudioEngine: ObservableObject {
         let entitlement = canAccessChapter(book: book, chapterIndex: requestedIndex, explicitResolution: explicitResolution)
         var targetIndex = requestedIndex
         var targetPosition = requestedPosition
+        var didFallbackFromLockedChapter = false
 
         if !entitlement.allowed {
             if autoPlay || chapterIndex != nil {
@@ -1768,10 +1784,12 @@ final class WakaAudioEngine: ObservableObject {
                     return
                 }
             }
-            // Fall back safely to first free sample chapter
+            // Fall back safely to first free sample chapter without erasing saved VIP checkpoint
             if let freeIdx = chapters.firstIndex(where: { $0.isSampleFree }) {
                 targetIndex = freeIdx
                 targetPosition = 0
+                isRestoringSavedChapter = false
+                didFallbackFromLockedChapter = true
             } else {
                 return
             }
@@ -1807,10 +1825,11 @@ final class WakaAudioEngine: ObservableObject {
                 activePodcastEpisode = nil
                 lastAudiobookContext = book
                 currentChapterIndex = targetIndex
-                durationSeconds = max(10, chapter.durationSeconds)
-                currentSeconds = min(targetPosition, durationSeconds)
+                let cleanDuration = Self.safeDuration(chapter.durationSeconds)
+                durationSeconds = cleanDuration
+                currentSeconds = Self.safePosition(targetPosition, maxDuration: cleanDuration)
                 selectedVoice = voice
-                playbackRate = rate
+                playbackRate = Self.safePlaybackRate(rate)
                 isPlaying = false
                 isPausedByUser = true
                 isPlayingFromVerifiedOfflineFile = false
@@ -1831,10 +1850,11 @@ final class WakaAudioEngine: ObservableObject {
         lastAudiobookContext = book
 
         currentChapterIndex = targetIndex
-        durationSeconds = max(10, chapter.durationSeconds)
-        currentSeconds = max(0, min(targetPosition, max(0, durationSeconds - 0.25)))
+        let cleanDuration = Self.safeDuration(chapter.durationSeconds)
+        durationSeconds = cleanDuration
+        currentSeconds = Self.safePosition(targetPosition, maxDuration: max(0, cleanDuration - 0.25))
         selectedVoice = voice
-        playbackRate = min(2.0, max(0.75, rate))
+        playbackRate = Self.safePlaybackRate(rate)
         isPlayingFromVerifiedOfflineFile = (verifiedOfflineURL != nil)
 
         if isRestoringSavedChapter, let saved {
@@ -1869,7 +1889,9 @@ final class WakaAudioEngine: ObservableObject {
             updateNowPlayingCenter()
         }
 
-        saveActiveCheckpointImmediately()
+        if !didFallbackFromLockedChapter {
+            saveActiveCheckpointImmediately()
+        }
     }
 
     func selectChapter(
@@ -1988,7 +2010,9 @@ final class WakaAudioEngine: ObservableObject {
             updateNowPlayingCenter()
         }
 
-        saveActiveCheckpointImmediately()
+        if !didFallbackFromLockedChapter {
+            saveActiveCheckpointImmediately()
+        }
     }
 
     func switchBackToLastAudiobook(explicitResolution: AccessResolution? = nil) {

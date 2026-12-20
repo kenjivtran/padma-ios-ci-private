@@ -1,23 +1,23 @@
 import SwiftUI
 import Foundation
 
-private struct DiskBook: Decodable, Identifiable, Equatable {
+private struct DiskBook: Decodable, Identifiable, Equatable, Sendable {
     let id, title, author, language, error: String
     let size: Int64
 }
-private struct DiskPage: Decodable { let total: Int; let items: [DiskBook] }
-private struct DiskChapters: Decodable { let chapters: [BookChapter] }
-private struct DiskSpine: Decodable {
-    struct Entry: Decodable, Identifiable, Equatable {
+private struct DiskPage: Decodable, Sendable { let total: Int; let items: [DiskBook] }
+private struct DiskChapters: Decodable, Sendable { let chapters: [BookChapter] }
+private struct DiskSpine: Decodable, Sendable {
+    struct Entry: Decodable, Identifiable, Equatable, Sendable {
         let index: Int
         let title: String
         var id: Int { index }
     }
     let chapters: [Entry]
 }
-private struct DiskError: Decodable { let error: String }
+private struct DiskError: Decodable, Sendable { let error: String }
 
-private struct PresentedReaderBook: Identifiable, Equatable {
+private struct PresentedReaderBook: Identifiable, Equatable, Sendable {
     let book: Book
     let accountID: String
     var id: String { "\(accountID)\n\(book.id)" }
@@ -51,8 +51,8 @@ private enum DiskAPI {
         return "/books/\(id)/\(suffix)"
     }
 
-    static func load<T: Decodable>(_ address: String, path: String,
-                                    query: [URLQueryItem] = []) async throws -> T {
+    static func load<T: Decodable & Sendable>(_ address: String, path: String,
+                                              query: [URLQueryItem] = []) async throws -> T {
         let u = try url(address, path: path, query: query)
         var request = URLRequest(url: u)
         request.timeoutInterval = path == "/books" ? 15 : 120
@@ -120,11 +120,14 @@ struct LocalLibraryView: View {
                                 Task {
                                     do {
                                         try await LocalOfflineBookStore.shared.remove(id: book.id, address: source, account: account)
-                                        if appState.activeAccountID == account {
+                                        if appState.activeAccountID == account && effectiveOfflineAddress == source {
+                                            if offlineReading?.book.id == book.id { offlineReading = nil }
                                             await reloadOffline(source: source, account: account)
                                         }
                                     } catch {
-                                        if !DiskAPI.isCancellation(error), appState.activeAccountID == account {
+                                        if !DiskAPI.isCancellation(error),
+                                           appState.activeAccountID == account,
+                                           effectiveOfflineAddress == source {
                                             message = error.localizedDescription
                                         }
                                     }
@@ -201,6 +204,7 @@ struct LocalLibraryView: View {
 
     @MainActor private func startRefresh() {
         hasAttemptedInitialLoad = true
+        loadedAddress = DiskAPI.normalizedAddress(address)
         catalogTask?.cancel()
         catalogTask = Task { await refresh() }
     }
@@ -278,7 +282,7 @@ private struct LocalDiskBookView: View {
     @EnvironmentObject private var appState: AppState
     let item: DiskBook
     let address: String
-    var onOfflineChanged: () -> Void = {}
+    var onOfflineChanged: @MainActor () -> Void = {}
     @State private var chapters: [DiskSpine.Entry] = []
     @State private var reading: PresentedReaderBook?
     @State private var loading = false
@@ -389,12 +393,14 @@ private struct LocalDiskBookView: View {
         } catch {
             guard !Task.isCancelled, !DiskAPI.isCancellation(error),
                   readingGeneration == token, appState.activeAccountID == account else { return }
-            if !download && chapter == nil,
-               let cached = (try? await LocalOfflineBookStore.shared.books(address: address, account: account))?
-                .first(where: { $0.id == "disk-\(item.id)" }),
-               !Task.isCancelled, readingGeneration == token, appState.activeAccountID == account {
-                reading = PresentedReaderBook(book: cached, accountID: account)
-                return
+            if !download && chapter == nil {
+                let cached = (try? await LocalOfflineBookStore.shared.books(address: address, account: account))?
+                    .first(where: { $0.id == "disk-\(item.id)" })
+                guard !Task.isCancelled, readingGeneration == token, appState.activeAccountID == account else { return }
+                if let cached = cached {
+                    reading = PresentedReaderBook(book: cached, accountID: account)
+                    return
+                }
             }
             message = error.localizedDescription
         }
