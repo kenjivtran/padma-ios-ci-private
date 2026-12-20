@@ -54,7 +54,7 @@ jobs:
       - name: Build WakaLocal
         run: |
           set -eo pipefail
-          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath Build -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "platform=iOS Simulator,arch=arm64,id=$PHONE" -derivedDataPath Build -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
       - name: Launch app and capture screen
         run: |
           set -eu
@@ -70,7 +70,7 @@ jobs:
           rm -rf Results.xcresult
           selector="-skip-testing:WakaUITests/PadmaTabletTests"
           if [[ "$DEVICE" == iPad ]]; then selector="-skip-testing:WakaUITests/PadmaUITests"; fi
-          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath Build -configuration Debug "$selector" -parallel-testing-enabled NO -disable-concurrent-destination-testing -resultBundlePath Results.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 | tee tests.log
+          xcodebuild -project WakaLocal.xcodeproj -scheme WakaLocal -destination "platform=iOS Simulator,arch=arm64,id=$PHONE" -derivedDataPath Build -configuration Debug "$selector" -parallel-testing-enabled NO -disable-concurrent-destination-testing -resultBundlePath Results.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 | tee tests.log
       - name: Export UI evidence
         if: always()
         run: |

@@ -2010,9 +2010,7 @@ final class WakaAudioEngine: ObservableObject {
             updateNowPlayingCenter()
         }
 
-        if !didFallbackFromLockedChapter {
-            saveActiveCheckpointImmediately()
-        }
+        saveActiveCheckpointImmediately()
     }
 
     func switchBackToLastAudiobook(explicitResolution: AccessResolution? = nil) {
