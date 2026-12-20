@@ -3558,7 +3558,7 @@ struct ReaderView: View {
         case .pdf, .comic:
             return .dark
         case .epub, .audiobook:
-            return viewModel.preferences.theme == .night ? .dark : .light
+            return viewModel.preferences.theme == .nightDark ? .dark : .light
         }
     }
 
