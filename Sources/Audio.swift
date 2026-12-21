@@ -2898,6 +2898,11 @@ struct AudioView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
+
+    private var useWideSplitStudio: Bool {
+        horizontalSizeClass == .regular && containerWidth >= 820
+    }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -3009,13 +3014,20 @@ struct AudioView: View {
 
                 if isCollapsedToMiniShelfPreview {
                     minimizedShelfPreviewBody
-                } else if horizontalSizeClass == .regular {
+                } else if useWideSplitStudio {
                     iPadStudioLayout
                 } else {
                     iPhoneCompactLayout
                 }
             }
         }
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { containerWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, newWidth in containerWidth = newWidth }
+            }
+        )
         .preferredColorScheme(.dark)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
@@ -3153,7 +3165,7 @@ struct AudioView: View {
                 .accessibilityIdentifier("audio.consoleButton")
             }
 
-            if horizontalSizeClass != .regular && !isCollapsedToMiniShelfPreview {
+            if !useWideSplitStudio && !isCollapsedToMiniShelfPreview {
                 HStack(spacing: 6) {
                     ForEach(WorkspaceSection.allCases) { section in
                         let selected = (selectedSection == section)
@@ -3364,7 +3376,7 @@ struct AudioView: View {
 
                 if engine.activeSourceKind == .podcastEpisode {
                     Button("Xem FM") {
-                        if horizontalSizeClass == .regular {
+                        if useWideSplitStudio {
                             iPadInspectorTab = .podcast
                         } else {
                             selectedSection = .podcast

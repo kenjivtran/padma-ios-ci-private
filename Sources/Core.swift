@@ -140,7 +140,8 @@ enum VietnameseTextNormalizer {
     }
 
     static func formatDuration(_ seconds: Double) -> String {
-        let safe = max(0, Int(seconds.rounded()))
+        guard seconds.isFinite, seconds > 0 else { return "00:00" }
+        let safe = Int(min(seconds, Double(Int32.max)).rounded())
         let hrs = safe / 3600
         let mins = (safe % 3600) / 60
         let secs = safe % 60
@@ -1132,6 +1133,7 @@ final class LocalPersistenceStore {
     static let shared = LocalPersistenceStore()
     private let fileName = "wakalocal_state_v1.json"
     private let fallbackDefaultsKey = "com.wakalocal.snapshot.v1"
+    private let diskCommittedKey = "com.wakalocal.snapshot.v1.diskCommitted"
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
@@ -1157,14 +1159,14 @@ final class LocalPersistenceStore {
     }
 
     func loadSnapshot() -> PersistedAppSnapshot? {
-        if let url = storageFileURL,
-           let data = try? Data(contentsOf: url),
-           let decoded = try? decoder.decode(PersistedAppSnapshot.self, from: data) {
-            return decoded
-        }
-        if let backupData = UserDefaults.standard.data(forKey: fallbackDefaultsKey),
-           let decoded = try? decoder.decode(PersistedAppSnapshot.self, from: backupData) {
-            return decoded
+        let diskData = storageFileURL.flatMap { try? Data(contentsOf: $0) }
+        let backupData = UserDefaults.standard.data(forKey: fallbackDefaultsKey)
+        let diskFirst = UserDefaults.standard.object(forKey: diskCommittedKey) as? Bool ?? true
+        let candidates = diskFirst ? [diskData, backupData] : [backupData, diskData]
+        for case let data? in candidates {
+            if let decoded = try? decoder.decode(PersistedAppSnapshot.self, from: data) {
+                return decoded
+            }
         }
         return nil
     }
@@ -1172,16 +1174,18 @@ final class LocalPersistenceStore {
     @discardableResult
     func saveSnapshot(_ snapshot: PersistedAppSnapshot) -> Bool {
         guard let data = try? encoder.encode(snapshot) else { return false }
+        UserDefaults.standard.set(data, forKey: fallbackDefaultsKey)
+        UserDefaults.standard.set(false, forKey: diskCommittedKey)
         var wroteDisk = false
         if let url = storageFileURL {
             do {
                 try data.write(to: url, options: [.atomic])
                 wroteDisk = true
+                UserDefaults.standard.set(true, forKey: diskCommittedKey)
             } catch {
                 wroteDisk = false
             }
         }
-        UserDefaults.standard.set(data, forKey: fallbackDefaultsKey)
         return wroteDisk || UserDefaults.standard.data(forKey: fallbackDefaultsKey) != nil
     }
 
@@ -1190,6 +1194,7 @@ final class LocalPersistenceStore {
             try? FileManager.default.removeItem(at: url)
         }
         UserDefaults.standard.removeObject(forKey: fallbackDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: diskCommittedKey)
     }
 }
 
@@ -5162,11 +5167,13 @@ struct RootShellView: View {
                 }
             }
 
-            Group {
-                MiniPlayerBarView()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 56)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            if appState.activeAudioSheetBook == nil {
+                Group {
+                    MiniPlayerBarView()
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 56)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
 
             if let toast = appState.toastMessage {

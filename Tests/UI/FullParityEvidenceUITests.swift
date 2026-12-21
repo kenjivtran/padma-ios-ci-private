@@ -14,12 +14,35 @@ final class FullParityEvidenceUITests: XCTestCase {
     }
 
     @MainActor
+    private func dismissKeyboardIfNeeded(in app: XCUIApplication) {
+        guard app.keyboards.firstMatch.exists else { return }
+        for keyLabel in ["Search", "Tìm", "Return", "Nhập", "Done", "Xong"] {
+            let key = app.keyboards.buttons[keyLabel].firstMatch
+            if key.exists && key.isHittable {
+                key.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                if !app.keyboards.firstMatch.exists { return }
+            }
+        }
+        let navBar = app.navigationBars.firstMatch
+        if navBar.exists {
+            navBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+    }
+
+    @MainActor
     private func selectTab(_ label: String, in app: XCUIApplication) {
+        dismissKeyboardIfNeeded(in: app)
         let inBar = app.tabBars.buttons[label].firstMatch
         let btn = inBar.waitForExistence(timeout: 3) ? inBar : app.buttons[label].firstMatch
         XCTAssertTrue(btn.waitForExistence(timeout: 10), "Missing tab \(label)")
         if !btn.isSelected {
-            btn.tap()
+            if btn.isHittable {
+                btn.tap()
+            } else {
+                btn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
         }
     }
 
@@ -121,6 +144,7 @@ final class FullParityEvidenceUITests: XCTestCase {
         XCTAssertTrue(closeReader.waitForExistence(timeout: 6))
         closeReader.tap()
         tapBack(in: app)
+        dismissKeyboardIfNeeded(in: app)
 
         // 3) F13 + F14 + F18: Audiobook Full Player, #181818 Mini Player & Podcast Studio
         selectTab("Tủ sách", in: app)
@@ -159,17 +183,14 @@ final class FullParityEvidenceUITests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [fullLabelReady], timeout: 5), .completed)
 
-        if isPad {
-            let padPodcastTab = app.buttons["Podcast & FM"].firstMatch
-            if padPodcastTab.waitForExistence(timeout: 5), padPodcastTab.isHittable {
-                padPodcastTab.tap()
-            }
-        } else {
-            let compactPodcastTab = app.buttons["audio.sectionTab.Podcast & FM"].firstMatch
-            if compactPodcastTab.waitForExistence(timeout: 5), compactPodcastTab.isHittable {
-                compactPodcastTab.tap()
-            }
+        let compactPodcastTab = app.buttons["audio.sectionTab.Podcast & FM"].firstMatch
+        let padPodcastTab = app.buttons["Podcast & FM"].firstMatch
+        if compactPodcastTab.waitForExistence(timeout: 4), compactPodcastTab.isHittable {
+            compactPodcastTab.tap()
+        } else if isPad, padPodcastTab.waitForExistence(timeout: 4), padPodcastTab.isHittable {
+            padPodcastTab.tap()
         }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
         keepShot("F18_Podcast_Studio")
         audioClose.tap()
     }
@@ -227,8 +248,10 @@ final class FullParityEvidenceUITests: XCTestCase {
             }
             if card.waitForExistence(timeout: 5), card.isHittable {
                 card.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
                 keepShot(shotName)
                 tapBack(in: app)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.35))
             }
         }
 
