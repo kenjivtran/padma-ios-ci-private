@@ -5341,6 +5341,8 @@ struct FormatBadgeView: View {
                 .font(.system(size: 10, weight: .bold))
             Text(format.shortLabel)
                 .font(.system(size: 10, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 7)
@@ -5376,6 +5378,8 @@ struct AccessBadgeView: View {
     var body: some View {
         Text(labelText)
             .font(.system(size: 10, weight: .heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(tier == .vipIncluded ? Color.black : Color.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -5390,6 +5394,29 @@ struct ArtworkTileView: View {
     var subtitle: String? = nil
     var width: CGFloat = 112
     var height: CGFloat = 158
+    var showEditionTag: Bool = true
+    var hasOverlayBadges: Bool = false
+
+    private var isTinyArtwork: Bool { width < 50 || height < 56 }
+    private var isMiniCover: Bool { width < 95 }
+    private var isMediumCover: Bool { width >= 95 && width < 170 }
+
+    private var effectiveShowEditionTag: Bool {
+        guard showEditionTag, !spec.editionTag.isEmpty else { return false }
+        if isMiniCover { return false }
+        if isMediumCover && hasOverlayBadges { return false }
+        return true
+    }
+
+    private var contentPadding: CGFloat {
+        isMiniCover ? max(7, width * 0.09) : max(8, width * 0.09)
+    }
+
+    private var overlayBadgeClearance: CGFloat {
+        guard hasOverlayBadges else { return 0 }
+        let badgeStackHeight: CGFloat = width >= 96 ? 48 : 26
+        return max(0, badgeStackHeight - contentPadding)
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -5406,7 +5433,7 @@ struct ArtworkTileView: View {
             HStack(spacing: 0) {
                 Rectangle()
                     .fill(Color.white.opacity(0.14))
-                    .frame(width: max(5, width * 0.06))
+                    .frame(width: max(4, width * 0.055))
                 Spacer()
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -5416,36 +5443,98 @@ struct ArtworkTileView: View {
                 .frame(width: width * 0.85, height: width * 0.85)
                 .offset(x: width * 0.28, y: -height * 0.26)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(spec.editionTag)
-                        .font(.system(size: max(8, width * 0.075), weight: .bold))
-                        .foregroundStyle(Color(hex: spec.accentHex))
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    Image(systemName: spec.symbolName)
-                        .font(.system(size: max(13, width * 0.14), weight: .semibold))
-                        .foregroundStyle(Color(hex: spec.accentHex))
+            if isTinyArtwork {
+                Image(systemName: spec.symbolName)
+                    .font(.system(size: max(16, min(width, height) * 0.42), weight: .semibold))
+                    .foregroundStyle(Color(hex: spec.accentHex))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    if hasOverlayBadges {
+                        Color.clear
+                            .frame(height: overlayBadgeClearance)
+                    } else if isMiniCover {
+                        HStack {
+                            Image(systemName: spec.symbolName)
+                                .font(.system(size: max(12, width * 0.20), weight: .semibold))
+                                .foregroundStyle(Color(hex: spec.accentHex))
+                            Spacer(minLength: 0)
+                        }
+                    } else if isMediumCover {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Image(systemName: spec.symbolName)
+                                    .font(.system(size: max(13, width * 0.14), weight: .semibold))
+                                    .foregroundStyle(Color(hex: spec.accentHex))
+                                Spacer(minLength: 0)
+                            }
+                            if effectiveShowEditionTag {
+                                Text(spec.editionTag)
+                                    .font(.system(size: max(8, width * 0.075), weight: .bold))
+                                    .foregroundStyle(Color(hex: spec.accentHex))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            if effectiveShowEditionTag {
+                                Text(spec.editionTag)
+                                    .font(.system(size: max(8, width * 0.075), weight: .bold))
+                                    .foregroundStyle(Color(hex: spec.accentHex))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                    .layoutPriority(1)
+                            }
+                            Spacer(minLength: 2)
+                            Image(systemName: spec.symbolName)
+                                .font(.system(size: max(13, width * 0.14), weight: .semibold))
+                                .foregroundStyle(Color(hex: spec.accentHex))
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        if hasOverlayBadges {
+                            if effectiveShowEditionTag {
+                                HStack(spacing: 5) {
+                                    Image(systemName: spec.symbolName)
+                                        .font(.system(size: max(11, width * 0.09), weight: .semibold))
+                                        .foregroundStyle(Color(hex: spec.accentHex))
+                                    Text(spec.editionTag)
+                                        .font(.system(size: max(8, width * 0.07), weight: .bold))
+                                        .foregroundStyle(Color(hex: spec.accentHex))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                }
+                            } else if width >= 110 {
+                                Image(systemName: spec.symbolName)
+                                    .font(.system(size: max(13, width * 0.125), weight: .semibold))
+                                    .foregroundStyle(Color(hex: spec.accentHex))
+                            }
+                        }
+
+                        Text(title)
+                            .font(.system(size: max(isMiniCover ? 10 : 11, width * (isMiniCover ? 0.145 : 0.115)), weight: .bold, design: .serif))
+                            .foregroundStyle(.white)
+                            .lineLimit(isMiniCover && width < 60 ? 2 : 3)
+                            .minimumScaleFactor(0.82)
+                            .multilineTextAlignment(.leading)
+
+                        if !isMiniCover, let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: max(9, width * 0.082), weight: .medium))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .lineLimit(1)
+                        }
+                    }
                 }
-
-                Spacer(minLength: 4)
-
-                Text(title)
-                    .font(.system(size: max(11, width * 0.115), weight: .bold, design: .serif))
-                    .foregroundStyle(.white)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: max(9, width * 0.082), weight: .medium))
-                        .foregroundStyle(.white.opacity(0.78))
-                        .lineLimit(1)
-                }
+                .padding(contentPadding)
             }
-            .padding(max(8, width * 0.09))
         }
         .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color.white.opacity(0.15), lineWidth: 1)
@@ -5460,24 +5549,37 @@ struct BookCoverView: View {
     var height: CGFloat = 162
     var showBadges: Bool = true
 
+    private var isMiniCover: Bool { width < 95 }
+    private var isMediumCover: Bool { width >= 95 && width < 170 }
+
+    private var showsEditionEyebrow: Bool {
+        if isMiniCover { return false }
+        if isMediumCover && showBadges { return false }
+        return true
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             ArtworkTileView(
                 spec: book.cover,
                 title: book.title,
-                subtitle: book.author,
+                subtitle: isMiniCover ? nil : book.author,
                 width: width,
-                height: height
+                height: height,
+                showEditionTag: showsEditionEyebrow,
+                hasOverlayBadges: showBadges
             )
 
             if showBadges {
                 VStack(alignment: .trailing, spacing: 4) {
                     AccessBadgeView(tier: book.accessTier, priceVND: book.retailPriceVND)
+                        .layoutPriority(1)
                     if width >= 96 {
                         FormatBadgeView(format: book.format)
                     }
                 }
                 .padding(6)
+                .frame(maxWidth: width, alignment: .topTrailing)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -7262,6 +7364,7 @@ struct LibraryView: View {
                         } label: {
                             Label("Kho sách trên máy", systemImage: "externaldrive")
                         }
+                        .accessibilityIdentifier("library.localLibraryLink")
                         .padding(.horizontal, 16)
 
                         switch sectionFilter {

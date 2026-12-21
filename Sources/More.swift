@@ -3293,6 +3293,34 @@ fileprivate struct MoreFeedbackBanner: View {
     }
 }
 
+fileprivate struct MoreInlineNavigationTitleModifier: ViewModifier {
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .truncationMode(.tail)
+                        .padding(.vertical, 2)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}
+
+fileprivate extension View {
+    func moreInlineNavigationTitle(_ title: String) -> some View {
+        modifier(MoreInlineNavigationTitleModifier(title: title))
+    }
+}
+
 // MARK: - Top Header & Overview Dashboard Sections
 
 fileprivate struct MoreTopStatusHeader: View {
@@ -3320,12 +3348,14 @@ fileprivate struct MoreTopStatusHeader: View {
                     Text("Không gian Khám phá WakaLocal")
                         .font(.headline)
                         .foregroundStyle(WakaTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("\(store.currentAccount.displayName) • Quyền: \(store.currentAccount.role.displayTitle)")
                         .font(.caption)
                         .foregroundStyle(WakaTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Button {
                     store.toggleOnlineMode(!store.snapshot.isOnlineMode)
@@ -3335,6 +3365,8 @@ fileprivate struct MoreTopStatusHeader: View {
                         Text(store.snapshot.isOnlineMode ? "Trực tuyến" : "Ngoại tuyến")
                             .font(.caption.weight(.semibold))
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(
@@ -3346,6 +3378,7 @@ fileprivate struct MoreTopStatusHeader: View {
                 .accessibilityLabel("Chế độ mạng mô phỏng")
                 .accessibilityValue(store.snapshot.isOnlineMode ? "Trực tuyến" : "Ngoại tuyến máy bay")
             }
+            .padding(.horizontal, 14)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -3356,6 +3389,8 @@ fileprivate struct MoreTopStatusHeader: View {
                         } label: {
                             Text(role.displayTitle)
                                 .font(.caption.weight(isSelected ? .bold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                                 .background(
@@ -3365,16 +3400,20 @@ fileprivate struct MoreTopStatusHeader: View {
                                 .foregroundStyle(isSelected ? Color.white : WakaTheme.primaryText)
                                 .overlay(
                                     Capsule()
-                                        .stroke(WakaTheme.teal.opacity(isSelected ? 0 : 0.25), lineWidth: 1)
+                                        .strokeBorder(WakaTheme.teal.opacity(isSelected ? 0 : 0.25), lineWidth: 1)
                                 )
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Đặt vai trò thử \(role.displayTitle)")
                     }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 2)
             }
         }
-        .padding(14)
+        .padding(.vertical, 14)
         .background(WakaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(Color.primary.opacity(0.07), lineWidth: 1)
@@ -3941,8 +3980,7 @@ fileprivate struct MoreShopHomeView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Waka Shop & Đơn thử")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Waka Shop & Đơn thử")
     }
 }
 
@@ -4018,8 +4056,7 @@ fileprivate struct MoreShopProductDetailSheet: View {
                 .padding(20)
             }
             .background(WakaTheme.pageBackground)
-            .navigationTitle("Chi tiết ấn phẩm")
-            .navigationBarTitleDisplayMode(.inline)
+            .moreInlineNavigationTitle("Chi tiết ấn phẩm")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Đóng") { dismiss() }
@@ -4215,8 +4252,7 @@ fileprivate struct MoreShopCartView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Giỏ hàng thử")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Giỏ hàng thử")
     }
 }
 
@@ -4341,8 +4377,7 @@ fileprivate struct MoreShopOrderDetailView: View {
             }
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Chi tiết đơn thử")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Chi tiết đơn thử")
     }
 }
 
@@ -4500,8 +4535,7 @@ fileprivate struct MoreCommunityHubView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Cộng đồng & Truyện")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Cộng đồng & Truyện")
     }
 }
 
@@ -4585,8 +4619,7 @@ fileprivate struct MoreStoryDetailView: View {
             }
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle(story?.title ?? "Chi tiết truyện")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle(story?.title ?? "Chi tiết truyện")
     }
 }
 
@@ -4831,8 +4864,7 @@ fileprivate struct MoreStoryChapterReaderView: View {
             }
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Đọc chương & Nháp")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Đọc chương & Nháp")
         .onAppear {
             guard isCurrentOwner else { return }
             store.updateStoryLastReadChapter(storyID: storyID, chapterIndex: chapterIndex)
@@ -4945,12 +4977,15 @@ fileprivate struct MoreBranchDirectoryView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 3) {
-                                HStack {
+                                HStack(alignment: .top, spacing: 8) {
                                     Text("\(branch.code) • \(branch.title)")
                                         .font(.subheadline.weight(.bold))
-                                    Spacer()
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 4)
                                     Text(doss.hasFullEvidence ? "ĐỦ BẰNG CHỨNG" : "CHỜ KIỂM CHỨNG")
                                         .font(.caption2.weight(.bold))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
                                         .background(
@@ -4992,20 +5027,17 @@ fileprivate struct MoreBranchDirectoryView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Chọn lối vào thực tế để mở nhánh:")
                                 .font(.caption.weight(.semibold))
-                            ScrollView(.horizontal, showsIndicators: false) {
+                            ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 8) {
                                     ForEach(branch.allowedEntries) { entry in
-                                        Button {
-                                            guard store.navPath.last != .branchWorkspace(branchID: branch.id, entryMethod: entry) else { return }
-                                            store.navPath.append(.branchWorkspace(branchID: branch.id, entryMethod: entry))
-                                        } label: {
-                                            Label(entry.rawValue, systemImage: entry.iconName)
-                                                .font(.caption2.weight(.bold))
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 7)
-                                                .background(WakaTheme.teal, in: Capsule())
-                                                .foregroundStyle(Color.white)
-                                        }
+                                        branchEntryButton(for: branch, entry: entry, fullWidth: false)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(branch.allowedEntries) { entry in
+                                        branchEntryButton(for: branch, entry: entry, fullWidth: true)
                                     }
                                 }
                             }
@@ -5022,8 +5054,43 @@ fileprivate struct MoreBranchDirectoryView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("5 Thư viện nhánh (F23)")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("5 Thư viện nhánh (F23)")
+    }
+
+    @ViewBuilder
+    private func branchEntryButton(
+        for branch: MoreBranchSpec,
+        entry: MoreBranchEntryMethod,
+        fullWidth: Bool
+    ) -> some View {
+        Button {
+            guard store.navPath.last != .branchWorkspace(branchID: branch.id, entryMethod: entry) else { return }
+            store.navPath.append(.branchWorkspace(branchID: branch.id, entryMethod: entry))
+        } label: {
+            HStack(spacing: 6) {
+                Label(entry.rawValue, systemImage: entry.iconName)
+                    .font(.caption2.weight(.bold))
+                    .lineLimit(fullWidth ? nil : 1)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if fullWidth {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .opacity(0.85)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: fullWidth ? .infinity : nil, alignment: .leading)
+            .background(
+                WakaTheme.teal,
+                in: RoundedRectangle(cornerRadius: fullWidth ? 12 : 999, style: .continuous)
+            )
+            .foregroundStyle(Color.white)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -5183,8 +5250,7 @@ fileprivate struct MoreBranchWorkspaceView: View {
             }
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle(branch?.title ?? "Thư viện nhánh")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle(branch?.title ?? "Thư viện nhánh")
 
 
 
@@ -5368,8 +5434,7 @@ fileprivate struct MoreBookDetailView: View {
             }
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Chi tiết ấn phẩm")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Chi tiết ấn phẩm")
         .onAppear {
             if let branchContextID {
                 store.recordBranchBookInspection(branchID: branchContextID, bookID: bookID)
@@ -5486,8 +5551,7 @@ fileprivate struct MoreAccessGateSheet: View {
             }
             .padding(20)
             .background(WakaTheme.pageBackground)
-            .navigationTitle("Yêu cầu quyền truy cập")
-            .navigationBarTitleDisplayMode(.inline)
+            .moreInlineNavigationTitle("Yêu cầu quyền truy cập")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Đóng") { dismiss() }
@@ -5557,8 +5621,7 @@ fileprivate struct MoreUnifiedBookReaderSheet: View {
                     epubControlDeck()
                 }
             }
-            .navigationTitle(book.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .moreInlineNavigationTitle(book.title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Đóng & Lưu") {
@@ -6649,8 +6712,7 @@ fileprivate struct MoreDurabilityLabView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Độ bền & Hiệu năng (F24)")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Độ bền & Hiệu năng (F24)")
     }
 }
 
@@ -6756,8 +6818,7 @@ fileprivate struct MorePodcastFMView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Podcast & Waka FM")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Podcast & Waka FM")
     }
 }
 
@@ -6963,8 +7024,7 @@ fileprivate struct MoreVIPStorefrontView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("VIP, Mua lẻ & Quà tặng")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("VIP, Mua lẻ & Quà tặng")
     }
 }
 
@@ -7094,8 +7154,7 @@ fileprivate struct MoreSyncAndAccountsView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Tài khoản & Đồng bộ")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Tài khoản & Đồng bộ")
     }
 }
 
@@ -7249,7 +7308,6 @@ fileprivate struct MoreOfflineAndNotificationsView: View {
             .padding(16)
         }
         .background(WakaTheme.pageBackground)
-        .navigationTitle("Ngoại tuyến & Thông báo")
-        .navigationBarTitleDisplayMode(.inline)
+        .moreInlineNavigationTitle("Ngoại tuyến & Thông báo")
     }
 }

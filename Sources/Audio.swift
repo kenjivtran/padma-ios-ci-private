@@ -2863,6 +2863,8 @@ final class WakaAudioEngine: ObservableObject {
 
 // MARK: - Main Entry View: AudioView(book: Book)
 
+private let wakaAudioFlatBackdrop = Color(.sRGB, red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 24.0 / 255.0, opacity: 1.0)
+
 struct AudioView: View {
     private enum WorkspaceSection: String, CaseIterable, Identifiable {
         case player = "Trình phát"
@@ -3020,6 +3022,7 @@ struct AudioView: View {
                     iPhoneCompactLayout
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(
             GeometryReader { proxy in
@@ -3063,7 +3066,7 @@ struct AudioView: View {
             NavigationStack {
                 backgroundAndEntitlementConsole
                     .padding(16)
-                    .background(WakaTheme.playerDark.ignoresSafeArea())
+                    .background(wakaAudioFlatBackdrop.ignoresSafeArea())
                     .navigationTitle("Kiểm thử Phiên & Nghe nền")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -3081,27 +3084,14 @@ struct AudioView: View {
     // MARK: Background Canvas
 
     private var playerBackgroundCanvas: some View {
-        ZStack {
-            WakaTheme.playerDark
-
-            RadialGradient(
-                colors: [
-                    Color(hex: book.cover.primaryHex).opacity(0.34),
-                    WakaTheme.tealDeep.opacity(0.14),
-                    WakaTheme.playerDark
-                ],
-                center: .top,
-                startRadius: 30,
-                endRadius: 520
-            )
-        }
+        wakaAudioFlatBackdrop
     }
 
     // MARK: Top Header
 
     private var topHeaderBar: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
                 Button {
                     engine.saveActiveCheckpointImmediately()
                     dismiss()
@@ -3112,6 +3102,8 @@ struct AudioView: View {
                         .frame(width: 38, height: 38)
                         .background(WakaTheme.playerElevated, in: Circle())
                         .overlay(Circle().stroke(WakaTheme.playerBorder, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Đóng màn hình sách nói")
                 .accessibilityIdentifier("audio.closeButton")
@@ -3125,6 +3117,8 @@ struct AudioView: View {
                             .font(.caption2.weight(.bold))
                             .tracking(0.8)
                             .foregroundStyle(offlineManager.isEffectivelyOnline ? WakaTheme.tealBright : WakaTheme.vipGold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     Text(singleSourceStatusSubtitle)
                         .font(.caption2)
@@ -3147,6 +3141,8 @@ struct AudioView: View {
                             in: Circle()
                         )
                         .overlay(Circle().stroke(WakaTheme.playerBorder, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(isCollapsedToMiniShelfPreview ? "Mở rộng trình phát đầy đủ" : "Thu nhỏ về thanh phát nổi")
                 .accessibilityIdentifier("audio.toggleMiniModeButton")
@@ -3160,10 +3156,14 @@ struct AudioView: View {
                         .frame(width: 38, height: 38)
                         .background(WakaTheme.playerElevated, in: Circle())
                         .overlay(Circle().stroke(WakaTheme.playerBorder, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Bảng kiểm thử nghe nền và quyền truy cập")
                 .accessibilityIdentifier("audio.consoleButton")
             }
+            .padding(.horizontal, 12)
+            .frame(height: 56)
 
             if !useWideSplitStudio && !isCollapsedToMiniShelfPreview {
                 HStack(spacing: 6) {
@@ -3174,12 +3174,13 @@ struct AudioView: View {
                                 selectedSection = section
                             }
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Image(systemName: section.iconName)
                                     .font(.caption.weight(.semibold))
                                 Text(section.rawValue)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                             .foregroundStyle(selected ? WakaTheme.playerDark : Color(white: 0.86))
                             .frame(maxWidth: .infinity)
@@ -3192,11 +3193,10 @@ struct AudioView: View {
                         .accessibilityIdentifier("audio.sectionTab.\(section.id)")
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 
     private var singleSourceStatusSubtitle: String {
@@ -3277,8 +3277,10 @@ struct AudioView: View {
                         } label: {
                             Text(tab.rawValue)
                                 .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .foregroundStyle(active ? WakaTheme.playerDark : .white)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 9)
                                 .frame(maxWidth: .infinity)
                                 .background(active ? WakaTheme.tealBright : WakaTheme.playerElevated, in: Capsule())
@@ -3652,8 +3654,18 @@ struct AudioView: View {
         }
     }
 
+    private var compactVoiceTitle: String {
+        let trimmed = displayedVoice.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Giọng đọc" }
+        let parts = trimmed.split(whereSeparator: \.isWhitespace)
+        if trimmed.count <= 11 || parts.count <= 2 {
+            return trimmed
+        }
+        return parts.suffix(2).joined(separator: " ")
+    }
+
     private var secondaryControlStrip: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Menu {
                 ForEach(WakaAudioSampleCatalog.speedPresets, id: \.self) { rate in
                     Button {
@@ -3674,6 +3686,7 @@ struct AudioView: View {
                     isHighlighted: abs(engine.playbackRate - 1.0) > 0.01
                 )
             }
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Tốc độ đọc hiện tại \(WakaAudioFormat.rateLabel(engine.playbackRate))")
             .accessibilityIdentifier("audio.speedMenu")
 
@@ -3682,10 +3695,11 @@ struct AudioView: View {
             } label: {
                 controlPill(
                     icon: "person.wave.2.fill",
-                    title: displayedVoice.name,
+                    title: compactVoiceTitle,
                     isHighlighted: resolvedVoices.count > 1
                 )
             }
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Đổi giọng đọc, hiện tại là \(displayedVoice.name)")
             .accessibilityIdentifier("audio.voicePicker")
 
@@ -3704,6 +3718,7 @@ struct AudioView: View {
                     isHighlighted: engine.sleepTimerPreset != .off
                 )
             }
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Hẹn giờ tắt phát")
             .accessibilityIdentifier("audio.sleepTimerButton")
 
@@ -3716,31 +3731,37 @@ struct AudioView: View {
                     isHighlighted: false
                 )
             }
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Mở danh sách \(resolvedChapters.count) chương")
             .accessibilityIdentifier("audio.chapterListButton")
         }
     }
 
     private func controlPill(icon: String, title: String, isHighlighted: Bool) -> some View {
-        HStack(spacing: 5) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 14, weight: .semibold))
+                .frame(height: 16)
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.caption2.monospacedDigit().weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .allowsTightening(true)
         }
         .foregroundStyle(isHighlighted ? WakaTheme.tealBright : .white)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .background(
             isHighlighted ? WakaTheme.tealDeep.opacity(0.35) : WakaTheme.playerElevated,
-            in: Capsule()
+            in: shape
         )
         .overlay(
-            Capsule()
+            shape
                 .stroke(isHighlighted ? WakaTheme.teal : WakaTheme.playerBorder, lineWidth: 1)
         )
+        .contentShape(shape)
     }
 
     private var inlineChapterQuickCard: some View {
@@ -3915,7 +3936,7 @@ struct AudioView: View {
                 }
                 .padding(16)
             }
-            .background(WakaTheme.playerDark.ignoresSafeArea())
+            .background(wakaAudioFlatBackdrop.ignoresSafeArea())
             .navigationTitle("Chọn chương sách nói")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3981,7 +4002,7 @@ struct AudioView: View {
                 }
                 .padding(16)
             }
-            .background(WakaTheme.playerDark.ignoresSafeArea())
+            .background(wakaAudioFlatBackdrop.ignoresSafeArea())
             .navigationTitle("Đổi giọng đọc")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -4016,7 +4037,7 @@ struct AudioView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(WakaTheme.playerDark.ignoresSafeArea())
+            .background(wakaAudioFlatBackdrop.ignoresSafeArea())
             .navigationTitle("Hẹn giờ tắt phát (F14)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -4246,7 +4267,8 @@ struct WakaMiniPlayerBar: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
             }
-            .background(WakaTheme.playerDark, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(wakaAudioFlatBackdrop, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(WakaTheme.playerBorder, lineWidth: 1)
@@ -4312,7 +4334,7 @@ struct WakaOfflineAudioCenterView: View {
             }
             .padding(16)
         }
-        .background(WakaTheme.playerDark)
+        .background(wakaAudioFlatBackdrop)
     }
 
     private var connectivityAndStorageCard: some View {
@@ -4674,7 +4696,7 @@ struct WakaPodcastFMView: View {
             }
             .padding(16)
         }
-        .background(WakaTheme.playerDark)
+        .background(wakaAudioFlatBackdrop)
         .onAppear {
             if selectedShowID.isEmpty {
                 selectedShowID = engine.activePodcastShow?.id ?? shows.first?.id ?? ""

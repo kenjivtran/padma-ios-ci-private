@@ -39,6 +39,15 @@ fileprivate enum AcctSectionTab: String, CaseIterable, Identifiable {
         case .vipCommerce: return "crown.fill"
         }
     }
+
+    var accessibilityIdentifier: String {
+        switch self {
+        case .accountDevices: return "account.section.account"
+        case .syncConflicts: return "account.section.sync"
+        case .profileSettings: return "account.section.settings"
+        case .vipCommerce: return "account.section.commerce"
+        }
+    }
 }
 
 fileprivate struct AcctCoverPalette: Codable, Hashable {
@@ -286,6 +295,24 @@ fileprivate enum AcctSampleNotificationTargetKind: String, Codable, Hashable {
     case audiobookResumePlayer
     case vipPlanHighlight
     case syncConflictCenter
+
+    var thumbnailSymbolName: String {
+        switch self {
+        case .bookDetailFromNotification: return "book.fill"
+        case .audiobookResumePlayer: return "headphones"
+        case .vipPlanHighlight: return "crown.fill"
+        case .syncConflictCenter: return "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var thumbnailCaption: String {
+        switch self {
+        case .bookDetailFromNotification: return "EPUB"
+        case .audiobookResumePlayer: return "AUDIO"
+        case .vipPlanHighlight: return "VIP"
+        case .syncConflictCenter: return "SYNC"
+        }
+    }
 }
 
 fileprivate struct AcctSampleNotificationItem: Identifiable, Equatable {
@@ -2946,55 +2973,75 @@ struct AccountView: View {
     }
 
     private var sectionSelectorBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(AcctSectionTab.allCases) { tab in
-                    let isSelected = controller.selectedSection == tab
-                    let badgeCount = sectionBadgeCount(for: tab)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(AcctSectionTab.allCases) { section in
+                        let isSelected = controller.selectedSection == section
+                        let badgeCount = sectionBadgeCount(for: section)
 
-                    Button {
-                        controller.selectedSection = tab
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: tab.iconName)
-                                .font(.subheadline.weight(.semibold))
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 5) {
-                                    Text(tab.title)
-                                        .font(.subheadline.weight(.bold))
-                                    if badgeCount > 0 {
-                                        Text("\(badgeCount)")
-                                            .font(.caption2.weight(.heavy))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1)
-                                            .background(isSelected ? Color.white.opacity(0.24) : WakaTheme.coral)
-                                            .foregroundStyle(.white)
-                                            .clipShape(Capsule())
+                        Button {
+                            controller.selectedSection = section
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: section.iconName)
+                                    .font(.subheadline.weight(.semibold))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 5) {
+                                        Text(section.title)
+                                            .font(.subheadline.weight(.bold))
+                                            .lineLimit(1)
+                                        if badgeCount > 0 {
+                                            Text("\(badgeCount)")
+                                                .font(.caption2.weight(.heavy))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1)
+                                                .background(isSelected ? Color.white.opacity(0.24) : WakaTheme.coral)
+                                                .foregroundStyle(.white)
+                                                .clipShape(Capsule())
+                                        }
                                     }
+                                    Text(section.subtitleCode)
+                                        .font(.caption2)
+                                        .opacity(0.82)
+                                        .lineLimit(1)
                                 }
-                                Text(tab.subtitleCode)
-                                    .font(.caption2)
-                                    .opacity(0.82)
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(isSelected ? WakaTheme.teal : WakaTheme.cardBackground)
+                            .foregroundStyle(isSelected ? Color.white : WakaTheme.primaryText)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(
+                                        isSelected ? WakaTheme.tealBright : Color.primary.opacity(0.08),
+                                        lineWidth: 1
+                                    )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(isSelected ? WakaTheme.teal : WakaTheme.cardBackground)
-                        .foregroundStyle(isSelected ? Color.white : WakaTheme.primaryText)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .strokeBorder(
-                                    isSelected ? WakaTheme.tealBright : Color.primary.opacity(0.08),
-                                    lineWidth: 1
-                                )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        .accessibilityIdentifier(section.accessibilityIdentifier)
+                        .id(section)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
+                .padding(.vertical, 2)
+            }
+            .onAppear {
+                if controller.selectedSection != .accountDevices {
+                    proxy.scrollTo(controller.selectedSection, anchor: .center)
                 }
             }
-            .padding(.vertical, 2)
+            .onChange(of: controller.selectedSection) { _, newSection in
+                if shouldReduceMotion {
+                    proxy.scrollTo(newSection, anchor: .center)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(newSection, anchor: .center)
+                    }
+                }
+            }
         }
     }
 
@@ -4186,11 +4233,11 @@ fileprivate struct AcctF19ProfileSettingsSection: View {
                             controller.handleSampleNotificationTap(item, onOpenModal: onOpenModal)
                         } label: {
                             HStack(alignment: .top, spacing: 11) {
-                                AcctMiniBookCoverView(
-                                    title: item.title,
+                                AcctNotificationThumbnailView(
+                                    kind: item.targetKind,
                                     palette: item.cover,
                                     width: 44,
-                                    height: 60
+                                    height: 52
                                 )
 
                                 VStack(alignment: .leading, spacing: 4) {
@@ -5846,6 +5893,45 @@ fileprivate struct AcctMiniBookCoverView: View {
         .overlay(
             RoundedRectangle(cornerRadius: max(6, width * 0.11), style: .continuous)
                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+        )
+        .accessibilityHidden(true)
+    }
+}
+
+fileprivate struct AcctNotificationThumbnailView: View {
+    let kind: AcctSampleNotificationTargetKind
+    let palette: AcctCoverPalette
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(hex: palette.primaryHex), Color(hex: palette.secondaryHex)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(spacing: 4) {
+                Image(systemName: kind.thumbnailSymbolName)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(kind.thumbnailCaption)
+                    .font(.system(size: 7.5, weight: .heavy))
+                    .tracking(0.3)
+                    .foregroundStyle(Color(hex: palette.accentHex))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .allowsTightening(true)
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 5)
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color(hex: palette.accentHex).opacity(0.4), lineWidth: 1)
         )
         .accessibilityHidden(true)
     }

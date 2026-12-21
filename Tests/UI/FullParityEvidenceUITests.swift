@@ -62,6 +62,136 @@ final class FullParityEvidenceUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func tapElement(_ element: XCUIElement) {
+        if element.isHittable {
+            element.tap()
+        } else {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+    }
+
+    @MainActor
+    private func findButton(
+        identifier: String,
+        fallbackLabelContains: String,
+        in app: XCUIApplication
+    ) -> XCUIElement {
+        let byID = app.buttons[identifier].firstMatch
+        if byID.exists {
+            return byID
+        }
+        return app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label CONTAINS %@", identifier, fallbackLabelContains)
+        ).firstMatch
+    }
+
+    @MainActor
+    private func isChipVisibleOnScreen(_ chip: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard chip.exists && chip.isHittable else { return false }
+        let frame = chip.frame
+        let appFrame = app.frame
+        guard !frame.isEmpty, !appFrame.isEmpty else { return false }
+        let insetX = min(20, appFrame.width * 0.05)
+        return frame.midX >= appFrame.minX + insetX
+            && frame.midX <= appFrame.maxX - insetX
+            && frame.midY >= appFrame.minY + 44
+            && frame.midY <= appFrame.maxY - 44
+    }
+
+    @MainActor
+    private func findAccountSectionBar(in app: XCUIApplication) -> XCUIElement? {
+        let chipPredicate = NSPredicate(
+            format: "identifier == %@ OR identifier == %@ OR identifier == %@ OR label CONTAINS %@ OR label CONTAINS %@",
+            "account.section.sync",
+            "account.section.settings",
+            "account.section.commerce",
+            "F16 • Người dùng",
+            "F17 • Đồng bộ"
+        )
+        let candidates = app.scrollViews.allElementsBoundByIndex.filter { sv in
+            guard sv.exists, !sv.frame.isEmpty else { return false }
+            return sv.frame.height > 20 && sv.frame.height < 180
+        }
+        if let matched = candidates.first(where: { $0.buttons.matching(chipPredicate).firstMatch.exists }) {
+            return matched
+        }
+        return candidates.min(by: { $0.frame.height < $1.frame.height })
+    }
+
+    @MainActor
+    private func swipeAccountSectionBar(left: Bool, anchorY: CGFloat?, in app: XCUIApplication) {
+        if let bar = findAccountSectionBar(in: app),
+           bar.exists,
+           !bar.frame.isEmpty,
+           bar.frame.width <= app.frame.width + 1 {
+            let start = bar.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.5))
+            let end = bar.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        } else {
+            let appFrame = app.frame
+            let rawY = anchorY ?? appFrame.midY
+            let clampedY = min(max(rawY, appFrame.minY + 80), appFrame.maxY - 120)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: appFrame.width * (left ? 0.85 : 0.15), dy: clampedY))
+            let end = origin.withOffset(CGVector(dx: appFrame.width * (left ? 0.15 : 0.85), dy: clampedY))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    }
+
+    @MainActor
+    private func openAccountSection(
+        identifier: String,
+        fallbackLabel: String,
+        headingSubstrings: [String],
+        shotName: String,
+        in app: XCUIApplication
+    ) {
+        let chip = findButton(identifier: identifier, fallbackLabelContains: fallbackLabel, in: app)
+        _ = chip.waitForExistence(timeout: 4)
+
+        for _ in 0..<5 {
+            if isChipVisibleOnScreen(chip, in: app) { break }
+            if chip.exists && !chip.frame.isEmpty {
+                if chip.frame.midY > app.frame.maxY - 90 {
+                    app.swipeUp()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                    continue
+                } else if chip.frame.midY < app.frame.minY + 60 {
+                    app.swipeDown()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                    continue
+                }
+            }
+            let swipeLeft = !chip.exists || chip.frame.isEmpty || chip.frame.midX >= app.frame.midX
+            let anchorY = (chip.exists && !chip.frame.isEmpty) ? chip.frame.midY : nil
+            swipeAccountSectionBar(left: swipeLeft, anchorY: anchorY, in: app)
+        }
+
+        XCTAssertTrue(
+            chip.waitForExistence(timeout: 6),
+            "Missing account section chip \(identifier) (\(fallbackLabel))"
+        )
+        tapElement(chip)
+
+        let headingPredicate = NSCompoundPredicate(
+            orPredicateWithSubpredicates: headingSubstrings.map {
+                NSPredicate(format: "label CONTAINS %@", $0)
+            }
+        )
+        let sectionHeading = app.staticTexts.matching(headingPredicate).firstMatch
+        if !sectionHeading.waitForExistence(timeout: 3) {
+            tapElement(chip)
+        }
+        XCTAssertTrue(
+            sectionHeading.waitForExistence(timeout: 6),
+            "Expected section heading for \(shotName) after tapping \(identifier)"
+        )
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        keepShot(shotName)
+    }
+
     // MARK: - F04, F05, F11, F12, F13, F14, F18
 
     @MainActor
@@ -148,6 +278,60 @@ final class FullParityEvidenceUITests: XCTestCase {
 
         // 3) F13 + F14 + F18: Audiobook Full Player, #181818 Mini Player & Podcast Studio
         selectTab("Tủ sách", in: app)
+
+        let localLibButton = findButton(
+            identifier: "library.localLibraryLink",
+            fallbackLabelContains: "Kho sách trên máy",
+            in: app
+        )
+        let localLibLink: XCUIElement
+        if localLibButton.waitForExistence(timeout: 6) {
+            localLibLink = localLibButton
+        } else {
+            localLibLink = app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == %@ OR label CONTAINS %@", "library.localLibraryLink", "Kho sách trên máy")
+            ).firstMatch
+        }
+        XCTAssertTrue(
+            localLibLink.waitForExistence(timeout: 6),
+            "Missing F15 Local Library link (Kho sách trên máy) in Tủ sách"
+        )
+        tapElement(localLibLink)
+
+        let localLibBackBtn = app.navigationBars.buttons.matching(
+            NSPredicate(
+                format: "label CONTAINS %@ OR label == %@ OR label == %@ OR identifier == %@",
+                "Tủ sách",
+                "Back",
+                "Quay lại",
+                "BackButton"
+            )
+        ).firstMatch
+        if !localLibBackBtn.waitForExistence(timeout: 6) {
+            let linkHidden = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false OR hittable == false"),
+                object: localLibLink
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [linkHidden], timeout: 6),
+                .completed,
+                "Failed to open F15 Local Library screen"
+            )
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+        keepShot("F15_LocalLibrary_Offline")
+
+        if localLibBackBtn.exists && localLibBackBtn.isHittable {
+            localLibBackBtn.tap()
+        } else {
+            tapBack(in: app)
+        }
+        XCTAssertTrue(
+            localLibLink.waitForExistence(timeout: 6),
+            "Failed to return to Tủ sách from F15 Local Library"
+        )
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+
         let audioBtn = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "Đêm Trăng Phố Cổ")
         ).firstMatch
@@ -218,27 +402,43 @@ final class FullParityEvidenceUITests: XCTestCase {
             let abaBtn = app.buttons["Chạy kiểm thử A → B → A (F16)"].firstMatch
             if abaBtn.waitForExistence(timeout: 5) {
                 abaBtn.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.35))
                 keepShot("F16_ABA_Audit_Completed")
             }
         }
 
-        let syncChip = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "F17 • Đồng bộ")).firstMatch
-        if syncChip.waitForExistence(timeout: 5), syncChip.isHittable {
-            syncChip.tap()
-            keepShot("F17_Sync_Conflicts_Section")
-        }
+        openAccountSection(
+            identifier: "account.section.sync",
+            fallbackLabel: "F17 • Đồng bộ",
+            headingSubstrings: [
+                "Chính sách Đồng bộ Cục bộ",
+                "Phòng Thử nghiệm 2 Thiết bị"
+            ],
+            shotName: "F17_Sync_Conflicts_Section",
+            in: app
+        )
 
-        let settingsChip = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "F19 • Hồ sơ")).firstMatch
-        if settingsChip.waitForExistence(timeout: 5), settingsChip.isHittable {
-            settingsChip.tap()
-            keepShot("F19_Profile_Settings_Section")
-        }
+        openAccountSection(
+            identifier: "account.section.settings",
+            fallbackLabel: "F19 • Hồ sơ",
+            headingSubstrings: [
+                "Độ Bền Lưu trữ Hồ sơ",
+                "Quyền Thông báo"
+            ],
+            shotName: "F19_Profile_Settings_Section",
+            in: app
+        )
 
-        let vipChip = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "F20 • VIP")).firstMatch
-        if vipChip.waitForExistence(timeout: 5), vipChip.isHittable {
-            vipChip.tap()
-            keepShot("F20_Sandbox_VIP_Commerce")
-        }
+        openAccountSection(
+            identifier: "account.section.commerce",
+            fallbackLabel: "F20 • VIP",
+            headingSubstrings: [
+                "Môi trường Mô phỏng Thanh toán Cục bộ",
+                "Gói Hội viên WakaLocal VIP"
+            ],
+            shotName: "F20_Sandbox_VIP_Commerce",
+            in: app
+        )
 
         // More / Explore Hub (F21 - F24)
         selectTab("Khám phá", in: app)

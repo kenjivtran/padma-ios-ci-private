@@ -3458,6 +3458,7 @@ struct ReaderView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .toolbarColorScheme(readerColorScheme, for: .navigationBar)
         .statusBarHidden((book.format == .epub || book.format == .audiobook) && !viewModel.showToolbars)
         .environment(\.colorScheme, readerColorScheme)
         .preferredColorScheme(readerColorScheme)
@@ -3562,6 +3563,48 @@ struct ReaderView: View {
         }
     }
 
+    private var isDarkChrome: Bool { readerColorScheme == .dark }
+
+    private var chromeSurface: Color {
+        isDarkChrome ? Color(hex: "#181818") : activeCanvasBackground
+    }
+
+    private var chromeElevated: Color {
+        isDarkChrome ? WakaTheme.playerElevated : activeCanvasForeground.opacity(0.08)
+    }
+
+    private var chromeBorder: Color {
+        isDarkChrome ? WakaTheme.playerBorder : activeCanvasForeground.opacity(0.14)
+    }
+
+    private var chromeHairlineHeight: CGFloat {
+        isDarkChrome ? 1 : 0.5
+    }
+
+    private var chromePrimaryForeground: Color {
+        isDarkChrome ? Color.white : activeCanvasForeground
+    }
+
+    private var chromeSecondaryForeground: Color {
+        isDarkChrome ? Color(hex: "#B8B8B8") : activeCanvasForeground.opacity(0.68)
+    }
+
+    private var chromeMutedForeground: Color {
+        isDarkChrome ? Color(hex: "#666666") : activeCanvasForeground.opacity(0.38)
+    }
+
+    private var chromeDisabledForeground: Color {
+        isDarkChrome ? Color.gray : activeCanvasForeground.opacity(0.35)
+    }
+
+    private var chromeAccentForeground: Color {
+        isDarkChrome ? WakaTheme.tealBright : WakaTheme.teal
+    }
+
+    private var chromeWarningForeground: Color {
+        isDarkChrome ? WakaTheme.vipGold : Color(hex: "#B45309")
+    }
+
     private var readerModalDetents: Set<PresentationDetent> {
         horizontalSizeClass == .regular ? [.large] : [.medium, .large]
     }
@@ -3594,14 +3637,14 @@ struct ReaderView: View {
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(
-            WakaTheme.playerDark.opacity(0.97),
-            ignoresSafeAreaEdges: readerColorScheme == .dark ? .all : .horizontal
-        )
+        .background {
+            chromeSurface
+                .ignoresSafeArea(edges: [.top, .horizontal])
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(WakaTheme.playerBorder)
-                .frame(height: 1)
+                .fill(chromeBorder)
+                .frame(height: chromeHairlineHeight)
         }
     }
 
@@ -3669,10 +3712,10 @@ struct ReaderView: View {
                         .minimumScaleFactor(0.7)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(chromePrimaryForeground)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(WakaTheme.playerElevated, in: Capsule())
+            .background(chromeElevated, in: Capsule())
         }
         .fixedSize(horizontal: fixedHorizontal, vertical: false)
         .accessibilityLabel("Đóng trình đọc và lưu vị trí")
@@ -3694,7 +3737,7 @@ struct ReaderView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(book.title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(chromePrimaryForeground)
                 .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(
@@ -3712,7 +3755,7 @@ struct ReaderView: View {
 
     private var topChromeStatusDot: some View {
         Circle()
-            .fill(viewModel.isConfirmedSaved ? WakaTheme.tealBright : WakaTheme.vipGold)
+            .fill(viewModel.isConfirmedSaved ? chromeAccentForeground : chromeWarningForeground)
             .frame(width: 6, height: 6)
     }
 
@@ -3722,17 +3765,17 @@ struct ReaderView: View {
                 topChromeStatusDot
                 Text(viewModel.isConfirmedSaved ? "Đã lưu xác nhận" : "Đang lưu vị trí...")
                     .font(.caption2)
-                    .foregroundStyle(Color(hex: "#B8B8B8"))
+                    .foregroundStyle(chromeSecondaryForeground)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Text("•")
                     .font(.caption2)
-                    .foregroundStyle(Color(hex: "#666666"))
+                    .foregroundStyle(chromeMutedForeground)
                     .lineLimit(1)
                     .fixedSize()
                 Text(book.format.shortLabel)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(WakaTheme.tealBright)
+                    .foregroundStyle(chromeAccentForeground)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -3742,13 +3785,13 @@ struct ReaderView: View {
                     topChromeStatusDot
                     Text(viewModel.isConfirmedSaved ? "Đã lưu xác nhận" : "Đang lưu vị trí...")
                         .font(.caption2)
-                        .foregroundStyle(Color(hex: "#B8B8B8"))
+                        .foregroundStyle(chromeSecondaryForeground)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
                 Text(book.format.shortLabel)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(WakaTheme.tealBright)
+                    .foregroundStyle(chromeAccentForeground)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
@@ -3769,12 +3812,12 @@ struct ReaderView: View {
                         .minimumScaleFactor(0.85)
                 }
             }
-            .foregroundStyle(viewModel.entitlement.decision == .fullAccess ? WakaTheme.tealBright : WakaTheme.vipGold)
+            .foregroundStyle(viewModel.entitlement.decision == .fullAccess ? chromeAccentForeground : chromeWarningForeground)
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(WakaTheme.playerElevated, in: Capsule())
+            .background(chromeElevated, in: Capsule())
             .overlay(
-                Capsule().stroke(WakaTheme.playerBorder, lineWidth: 1)
+                Capsule().stroke(chromeBorder, lineWidth: isDarkChrome ? 1 : 0.75)
             )
         }
         .fixedSize(horizontal: fixedHorizontal, vertical: false)
@@ -3788,9 +3831,9 @@ struct ReaderView: View {
         } label: {
             Image(systemName: "list.bullet.indent")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(chromePrimaryForeground)
                 .frame(width: readerIconSide, height: readerIconSide)
-                .background(WakaTheme.playerElevated, in: Circle())
+                .background(chromeElevated, in: Circle())
         }
         .accessibilityLabel("Mục lục nhiều cấp")
 
@@ -3800,19 +3843,19 @@ struct ReaderView: View {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "highlighter")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(chromePrimaryForeground)
                     .frame(width: readerIconSide, height: readerIconSide)
-                    .background(WakaTheme.playerElevated, in: Circle())
+                    .background(chromeElevated, in: Circle())
 
                 if !viewModel.highlights.isEmpty {
                     Text("\(viewModel.highlights.count)")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(isDarkChrome ? Color.black : Color.white)
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(WakaTheme.tealBright, in: Capsule())
+                        .background(chromeAccentForeground, in: Capsule())
                         .offset(x: 4, y: -4)
                 }
             }
@@ -3826,10 +3869,10 @@ struct ReaderView: View {
             } label: {
                 Text("Aa")
                     .font(.system(size: 14, weight: .bold, design: .serif))
-                    .foregroundStyle(WakaTheme.tealBright)
+                    .foregroundStyle(chromeAccentForeground)
                     .lineLimit(1)
                     .frame(width: readerIconSide, height: readerIconSide)
-                    .background(WakaTheme.playerElevated, in: Circle())
+                    .background(chromeElevated, in: Circle())
             }
             .accessibilityLabel("Bảng chỉnh cỡ chữ, phông chữ và màu nền")
         }
@@ -3850,11 +3893,14 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(WakaTheme.playerDark.opacity(0.97))
+        .background {
+            chromeSurface
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
+        }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(WakaTheme.playerBorder)
-                .frame(height: 1)
+                .fill(chromeBorder)
+                .frame(height: chromeHairlineHeight)
         }
     }
 
@@ -3865,7 +3911,7 @@ struct ReaderView: View {
                     .accessibilityIdentifier("reader.chapterPosition")
                     .accessibilityValue(Text(viewModel.paragraphProgressLabel))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(chromePrimaryForeground)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
@@ -3873,7 +3919,7 @@ struct ReaderView: View {
                 if !compactEpub && !viewModel.paragraphProgressLabel.isEmpty {
                     Text(viewModel.paragraphProgressLabel)
                         .font(.caption2)
-                        .foregroundStyle(WakaTheme.tealBright)
+                        .foregroundStyle(chromeAccentForeground)
                         .lineLimit(1)
                 }
             }
@@ -3955,11 +4001,11 @@ struct ReaderView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(minWidth: 44, maxWidth: expand ? CGFloat.infinity : nil, minHeight: 44)
-            .background(WakaTheme.playerElevated, in: Capsule())
+            .background(chromeElevated, in: Capsule())
             .contentShape(Rectangle())
         }
         .disabled(viewModel.currentChapterIndex <= 0)
-        .foregroundStyle(viewModel.currentChapterIndex <= 0 ? Color.gray : Color.white)
+        .foregroundStyle(viewModel.currentChapterIndex <= 0 ? chromeDisabledForeground : chromePrimaryForeground)
         .accessibilityLabel("Chương trước")
     }
 
@@ -3975,13 +4021,13 @@ struct ReaderView: View {
         } label: {
             Text(title)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(chromePrimaryForeground)
                 .lineLimit(1)
                 .minimumScaleFactor(expand ? 0.75 : 1.0)
                 .padding(.horizontal, compact ? 8 : 10)
                 .padding(.vertical, 7)
                 .frame(minWidth: 44, maxWidth: expand ? CGFloat.infinity : nil, minHeight: 44)
-                .background(WakaTheme.playerElevated, in: Capsule())
+                .background(chromeElevated, in: Capsule())
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibilityTitle)
@@ -4013,13 +4059,13 @@ struct ReaderView: View {
             .background(
                 viewModel.currentChapterIndex + 1 < viewModel.chapters.count
                     ? WakaTheme.teal
-                    : WakaTheme.playerElevated,
+                    : chromeElevated,
                 in: Capsule()
             )
             .contentShape(Rectangle())
         }
         .disabled(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count)
-        .foregroundStyle(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count ? Color.gray : Color.white)
+        .foregroundStyle(viewModel.currentChapterIndex + 1 >= viewModel.chapters.count ? chromeDisabledForeground : Color.white)
         .accessibilityLabel("Chương tiếp theo")
     }
 
@@ -4321,10 +4367,14 @@ struct ReaderView: View {
         case .epub, .audiobook:
             if book.format == .epub, viewModel.preferences.horizontalPaging == true,
                let chapter = viewModel.currentChapter, !chapter.paragraphs.isEmpty {
+                let requestedMargin = CGFloat(viewModel.preferences.horizontalMargin)
+                let effectiveMargin = viewportSize.width < 360
+                    ? min(requestedMargin, max(12, (viewportSize.width - 240) / 2))
+                    : requestedMargin
                 EPUBPageCanvas(
                     count: chapter.paragraphs.count,
                     width: viewportSize.width > viewportSize.height ? 800 : 740,
-                    margin: CGFloat(viewModel.preferences.horizontalMargin),
+                    margin: effectiveMargin,
                     anchor: viewModel.currentParagraphIndex,
                     onSelect: { index in
                         guard chapter.id == viewModel.currentChapter?.id else { return }
@@ -4355,7 +4405,10 @@ struct ReaderView: View {
     // MARK: - F07, F08, F09, F10 EPUB Reflow Reader Canvas
 
     private func epubReflowCanvas(viewportSize: CGSize) -> some View {
-        let horizontalMargin = CGFloat(viewModel.preferences.horizontalMargin)
+        let requestedMargin = CGFloat(viewModel.preferences.horizontalMargin)
+        let horizontalMargin = viewportSize.width < 360
+            ? min(requestedMargin, max(12, (viewportSize.width - 240) / 2))
+            : requestedMargin
         let tablet = horizontalSizeClass == .regular && viewportSize.width >= 640
         let landscape = viewportSize.width > viewportSize.height
         let maxReadableWidth: CGFloat = tablet ? (landscape ? 800 : 740) : .infinity
@@ -4507,6 +4560,7 @@ struct ReaderView: View {
 
             if paragraph.illustrationURL != nil {
                 LocalEPUBImageView(paragraph: paragraph)
+                    .frame(maxWidth: .infinity)
             } else if let illTitle = paragraph.illustrationTitle {
                 epubInlineIllustrationCard(
                     title: illTitle,
@@ -4516,28 +4570,32 @@ struct ReaderView: View {
             }
 
             if !paragraph.footnotes.isEmpty {
-            HStack(spacing: 8) {
-                ForEach(paragraph.footnotes) { footnote in
-                    Button {
-                        viewModel.activeFootnote = footnote
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "text.bubble.fill")
-                                .font(.caption2)
-                            Text("Chú thích \(footnote.marker)")
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
+                ReaderWrappingRowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                    ForEach(paragraph.footnotes) { footnote in
+                        Button {
+                            viewModel.activeFootnote = footnote
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "text.bubble.fill")
+                                    .font(.caption2)
+                                Text("Chú thích \(footnote.marker)")
+                                    .font(.caption.weight(.semibold))
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .foregroundStyle(WakaTheme.teal)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(
+                                WakaTheme.teal.opacity(0.13),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
                         }
-                        .foregroundStyle(WakaTheme.teal)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(WakaTheme.teal.opacity(0.13), in: Capsule())
+                        .accessibilityLabel("Mở chú thích \(footnote.marker)")
                     }
-                    .accessibilityLabel("Mở chú thích \(footnote.marker)")
                 }
-
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
 
@@ -4631,11 +4689,15 @@ struct ReaderView: View {
                         .font(.system(size: 10, weight: .bold))
                         .tracking(1.1)
                         .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 12)
                 .padding(.vertical, 26)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 168)
+            .frame(maxWidth: .infinity, minHeight: 168)
+            .clipped()
 
             EPUBInlineIllustrationCaptionLayout {
                 Image(systemName: "photo.fill")
@@ -4652,6 +4714,7 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(activeCanvasForeground.opacity(0.06))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
@@ -4671,6 +4734,80 @@ struct ReaderView: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
             layout { content }
+        }
+    }
+
+    private struct ReaderWrappingRowLayout: Layout {
+        var horizontalSpacing: CGFloat = 8
+        var verticalSpacing: CGFloat = 8
+
+        func sizeThatFits(
+            proposal: ProposedViewSize,
+            subviews: Subviews,
+            cache: inout ()
+        ) -> CGSize {
+            let maxWidth = proposal.width ?? .infinity
+            var currentX: CGFloat = 0
+            var currentY: CGFloat = 0
+            var rowHeight: CGFloat = 0
+            var maxRowWidth: CGFloat = 0
+
+            for subview in subviews {
+                let itemProposal = ProposedViewSize(
+                    width: maxWidth.isFinite ? maxWidth : nil,
+                    height: nil
+                )
+                let size = subview.sizeThatFits(itemProposal)
+                if currentX > 0 && currentX + horizontalSpacing + size.width > maxWidth {
+                    maxRowWidth = max(maxRowWidth, currentX)
+                    currentX = 0
+                    currentY += rowHeight + verticalSpacing
+                    rowHeight = 0
+                }
+                if currentX > 0 {
+                    currentX += horizontalSpacing
+                }
+                currentX += size.width
+                rowHeight = max(rowHeight, size.height)
+            }
+            maxRowWidth = max(maxRowWidth, currentX)
+            let totalHeight = subviews.isEmpty ? 0 : currentY + rowHeight
+            return CGSize(
+                width: maxWidth.isFinite ? maxWidth : maxRowWidth,
+                height: totalHeight
+            )
+        }
+
+        func placeSubviews(
+            in bounds: CGRect,
+            proposal: ProposedViewSize,
+            subviews: Subviews,
+            cache: inout ()
+        ) {
+            let maxWidth = bounds.width
+            var currentX = bounds.minX
+            var currentY = bounds.minY
+            var rowHeight: CGFloat = 0
+
+            for subview in subviews {
+                let itemProposal = ProposedViewSize(width: maxWidth, height: nil)
+                let size = subview.sizeThatFits(itemProposal)
+                if currentX > bounds.minX && (currentX - bounds.minX) + horizontalSpacing + size.width > maxWidth {
+                    currentX = bounds.minX
+                    currentY += rowHeight + verticalSpacing
+                    rowHeight = 0
+                }
+                if currentX > bounds.minX {
+                    currentX += horizontalSpacing
+                }
+                subview.place(
+                    at: CGPoint(x: currentX, y: currentY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: min(size.width, maxWidth), height: size.height)
+                )
+                currentX += size.width
+                rowHeight = max(rowHeight, size.height)
+            }
         }
     }
 
@@ -5289,6 +5426,7 @@ private struct ReaderTOCDrawerSheet: View {
                                         Text(page.title)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
                                         Text(page.bodySummary)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -5317,6 +5455,8 @@ private struct ReaderTOCDrawerSheet: View {
                                 HStack {
                                     Text(ch.title)
                                         .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(viewModel.comicChapterIndex == ch.index ? WakaTheme.teal : .primary)
+                                        .multilineTextAlignment(.leading)
                                     Spacer()
                                     if !unlocked {
                                         Image(systemName: "lock.fill")
@@ -5331,6 +5471,7 @@ private struct ReaderTOCDrawerSheet: View {
                     }
                 }
             }
+            .accessibilityIdentifier("reader.toc.drawer")
             .navigationTitle("Mục lục")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -5373,6 +5514,7 @@ private struct ReaderTOCDrawerSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(isExpanded ? "Thu gọn \(entry.title)" : "Mở rộng \(entry.title)")
             } else {
                 Spacer().frame(width: 28)
             }
@@ -5394,6 +5536,8 @@ private struct ReaderTOCDrawerSheet: View {
                     Text(entry.title)
                         .font(entry.level == 1 ? .subheadline.weight(.bold) : .footnote)
                         .foregroundStyle(isCurrent ? WakaTheme.teal : .primary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if !unlocked {
                         Image(systemName: "lock.fill")
@@ -5409,7 +5553,7 @@ private struct ReaderTOCDrawerSheet: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, CGFloat(max(0, entry.level - 1)) * 16)
+        .padding(.leading, min(CGFloat(max(0, entry.level - 1)) * 16, 48))
     }
 }
 
@@ -5588,7 +5732,9 @@ private struct ReaderFootnoteDetailSheet: View {
                     Text(footnote.noteText)
                         .font(.body)
                         .lineSpacing(5)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("reader.footnote.body")
                     if let chapter = footnote.linkedChapterIndex, chapter >= 0 {
                         let safeParagraph = max(0, footnote.linkedParagraphIndex ?? 0)
@@ -5863,17 +6009,13 @@ private struct ReaderHighlightsDrawerSheet: View {
                     Section("Đoạn đã đánh dấu") {
                         ForEach(viewModel.highlights) { note in
                             VStack(alignment: .leading, spacing: 8) {
-                                HStack {
+                                HStack(spacing: 6) {
                                     Circle()
                                         .fill(Color(hex: note.color.hex))
                                         .frame(width: 10, height: 10)
                                     Text("Chương \(note.chapterIndex + 1) • Đoạn #\(note.paragraphIndex + 1)")
                                         .font(.caption.weight(.bold))
                                         .foregroundStyle(WakaTheme.teal)
-                                    Spacer()
-                                    Text("v\(note.revision)")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
                                 }
 
                                 Text("“\(note.highlightedText)”")
