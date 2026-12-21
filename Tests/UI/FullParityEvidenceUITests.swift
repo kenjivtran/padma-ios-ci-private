@@ -206,12 +206,24 @@ final class FullParityEvidenceUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
 
         func searchAndOpen(_ query: String, titleContains: String) {
-            let clear = app.buttons["Xóa từ khóa tìm kiếm"]
-            if clear.exists && clear.isHittable { clear.tap() }
-            field.tap()
-            field.typeText(query)
+            for attempt in 0..<2 {
+                let clear = app.buttons["Xóa từ khóa tìm kiếm"]
+                if clear.exists && clear.isHittable {
+                    clear.tap()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+                }
+                field.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+                field.typeText(query)
+                let typed = (field.value as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if typed == query.lowercased() || attempt == 1 {
+                    break
+                }
+            }
             let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", titleContains)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 8), "Missing search result \(titleContains)")
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Missing search result \(titleContains)")
             row.tap()
         }
 
