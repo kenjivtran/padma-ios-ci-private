@@ -151,6 +151,10 @@ final class FullParityEvidenceUITests: XCTestCase {
         let audioBtn = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "Đêm Trăng Phố Cổ")
         ).firstMatch
+        for _ in 0..<4 {
+            if audioBtn.exists && audioBtn.isHittable { break }
+            app.swipeUp()
+        }
         let listenBtn = app.buttons["Nghe"].firstMatch
         if audioBtn.waitForExistence(timeout: 6), audioBtn.isHittable {
             audioBtn.tap()
@@ -174,6 +178,7 @@ final class FullParityEvidenceUITests: XCTestCase {
             object: toggleMini
         )
         XCTAssertEqual(XCTWaiter.wait(for: [miniLabelReady], timeout: 5), .completed)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         keepShot("F14_Audio_MiniPlayer_181818")
 
         toggleMini.tap()
@@ -260,8 +265,10 @@ final class FullParityEvidenceUITests: XCTestCase {
         let cartBtn = app.buttons["Giỏ hàng thử Waka Shop"].firstMatch
         if cartBtn.waitForExistence(timeout: 5), cartBtn.isHittable {
             cartBtn.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             keepShot("F21_WakaShop_Cart")
             tapBack(in: app)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         }
 
         openMoreCard("F22 • Cộng đồng", shotName: "F22_Community_Stories")
